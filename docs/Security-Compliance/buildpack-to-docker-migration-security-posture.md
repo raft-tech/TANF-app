@@ -82,6 +82,8 @@ Docker provides [CIS-validated Hardened Images](https://hub.docker.com/hardened-
 
 The guarantees below apply only if the approved production image baseline uses DHI images, or an alternative hardened-image source with equivalent documented controls. If the final implementation continues to use standard public images, the SIA and SSP should either document compensating controls or avoid claiming DHI-specific benefits such as CIS validation, SLSA provenance, signed SBOMs, VEX statements, or DHI remediation timelines.
 
+DHI-provided signatures and provenance apply to the upstream DHI artifacts, not automatically to TDP-derived images. The current GHCR release workflow and documented Keycloak build/push path do not include image-signing or deployment signature-verification steps. Signing TDP release digests and enforcing signature/provenance verification remain target controls to implement and validate (Section 8.4).
+
 ### 3.1 Community Tier (Free) — Security Features
 
 | Feature | Detail |
@@ -123,7 +125,7 @@ The guarantees below apply only if the approved production image baseline uses D
 
 ## 4. NIST SP 800-53 Control Mapping
 
-The following table maps relevant NIST controls to how they are addressed under the proposed Docker deployment model:
+The following table maps relevant NIST controls to how they would be addressed under the proposed Docker deployment model. DHI-specific capabilities apply to approved upstream DHI artifacts; TDP build and deployment controls remain proposed unless implementation evidence is recorded in Section 8.4.
 
 | Control | Description | How Addressed |
 |---------|-------------|---------------|
@@ -136,7 +138,7 @@ The following table maps relevant NIST controls to how they are addressed under 
 | **AC-3 / AC-6** | Access Enforcement / Least Privilege | Proposed anonymous image reads; package write/admin permissions and CI publishing credentials limited to authorized identities (Section 8.4) |
 | **CM-3** | Configuration Change Control | Review image composition and publishing workflow changes; approve public visibility and record the released digest and supporting checks |
 | **SI-2** | Flaw Remediation | DHI automatic patching; Enterprise tier offers 7-day SLA |
-| **SI-7** | Software & Information Integrity | Cryptographic signatures on all images and packages |
+| **SI-7** | Software & Information Integrity | Upstream DHI signatures apply to DHI artifacts only. Signing TDP-derived release images and enforcing signature/provenance verification during deployment are target controls, not implemented protections in the current publishing/deployment paths (Section 8.4) |
 | **SC-28** | Protection of Information at Rest | Cloud.gov runtime/data protections remain inherited; proposed public registry artifacts must contain no secrets or sensitive data (Section 8.4) |
 | **AU-12** | Audit Record Generation | SBOMs and provenance attestations provide audit artifacts not available with buildpacks |
 
