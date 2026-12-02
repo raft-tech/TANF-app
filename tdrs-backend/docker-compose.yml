@@ -188,7 +188,8 @@ services:
     volumes:
       - ./plg/prometheus/prometheus.local.yml:/etc/prometheus/prometheus.yml
       - ./plg/prometheus/django-rules.yml:/etc/prometheus/django-rules.yml
-      - ./plg/prometheus/alerts.local.yml:/etc/prometheus/alerts.yml
+      - ./plg/prometheus/alerts.local.yml:/etc/prometheus/alerts.local.yml
+      - ./plg/prometheus/celery-rules.yml:/etc/prometheus/celery-rules.yml
       - prometheus_data:/prometheus
     depends_on:
       - web
@@ -240,13 +241,17 @@ services:
 
   celery-exporter:
     restart: always
-    image: danihodovic/celery-exporter:0.11.1
+    build:
+      context: .
+      args:
+        REGISTRY_OWNER: ${REGISTRY_OWNER:-hhs}
+    command: python -m tdpservice.celery_exporter
     ports:
       - 9808:9808
     environment:
-      - CE_BROKER_URL=redis://redis-server:6379/0
+      - CELERY_EXPORTER_BROKER_URL=redis://redis-server:6379/0
     depends_on:
-      - web
+      - redis-server
 
   postgres-exporter:
     restart: always
