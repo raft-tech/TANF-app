@@ -51,11 +51,10 @@ tdpservice/parsers/
 │   ├── table_family.py     # Table families & model resolution
 │   ├── lifecycle.py        # Submission state transitions, summaries & metrics
 │   └── service.py          # ParsingService domain orchestrator
-└── service.py              # Backward-compatible facade
 ```
 
 ### `ParsingService`
-Defined in [`tdpservice.parsers.parsing_service.service`](file:///Users/hschwarz/Documents/Projects/TDP/dev/TANF-app/tdrs-backend/tdpservice/parsers/parsing_service/service.py) (and exposed via [`tdpservice.parsers.service`](file:///Users/hschwarz/Documents/Projects/TDP/dev/TANF-app/tdrs-backend/tdpservice/parsers/service.py)).
+Defined in [`tdpservice.parsers.parsing_service.service`](file:///Users/hschwarz/Documents/Projects/TDP/dev/TANF-app/tdrs-backend/tdpservice/parsers/parsing_service/service.py) (and re-exported via [`tdpservice.parsers.parsing_service`](file:///Users/hschwarz/Documents/Projects/TDP/dev/TANF-app/tdrs-backend/tdpservice/parsers/parsing_service/__init__.py)).
 
 `ParsingService` is responsible for enforcing precondition invariants (valid initial state, file existence, parse ownership tokens), instantiating the appropriate parser via `ParserFactory`, executing the parse lifecycle, creating/updating `DataFileSummary`, updating the lifecycle state via `DataFileStateTransition` (with execution metrics appended to `metadata`), and returning a structured `ParseResult`.
 
@@ -132,7 +131,7 @@ Useful in management commands, synchronous scripts, test fixtures, or debugging:
 
 ```python
 from tdpservice.data_files.models import DataFile
-from tdpservice.parsers.service import ParsingService
+from tdpservice.parsers.parsing_service import ParsingService
 
 data_file = DataFile.objects.get(id=123)
 service = ParsingService(data_file=data_file)

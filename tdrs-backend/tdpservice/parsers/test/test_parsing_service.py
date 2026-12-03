@@ -29,7 +29,7 @@ from tdpservice.parsers.models import (
     ShadowDataFileSummary,
 )
 from tdpservice.parsers.parser_classes.tdr_parser import TanfDataReportParser
-from tdpservice.parsers.service import (
+from tdpservice.parsers.parsing_service import (
     ParseResult,
     ParsingService,
     PythonParserEngine,
@@ -101,7 +101,7 @@ def ensure_stt_filenames(stt):
 
 def setup_service_mocks(monkeypatch, dfs=None):
     """Patch common dependencies for ParsingService tests."""
-    from tdpservice.parsers import service
+    from tdpservice.parsers.parsing_service import service
 
     handlers = [DummyHandler(), DummyHandler(), DummyHandler()]
     monkeypatch.setattr(service.logger, "handlers", handlers, raising=False)
@@ -277,7 +277,7 @@ class TestParsingServiceExecution:
         handlers = setup_service_mocks(monkeypatch, dfs=dfs)
         dummy_parser = DummyParser()
 
-        from tdpservice.parsers import service
+        from tdpservice.parsers.parsing_service import service
 
         monkeypatch.setattr(
             service.ParserFactory, "get_instance", lambda **kwargs: dummy_parser
@@ -322,7 +322,7 @@ class TestParsingServiceExecution:
         setup_service_mocks(monkeypatch, dfs=dfs)
         dummy_parser = DummyParser()
 
-        from tdpservice.parsers import service
+        from tdpservice.parsers.parsing_service import service
 
         monkeypatch.setattr(
             service.ParserFactory, "get_instance", lambda **kwargs: dummy_parser
@@ -346,7 +346,7 @@ class TestParsingServiceExecution:
         setup_service_mocks(monkeypatch)
 
         dummy_parser = DummyParser(exc=DecoderUnknownException("unknown encoding"))
-        from tdpservice.parsers import service
+        from tdpservice.parsers.parsing_service import service
 
         monkeypatch.setattr(
             service.ParserFactory, "get_instance", lambda **kwargs: dummy_parser
@@ -371,7 +371,7 @@ class TestParsingServiceExecution:
         setup_service_mocks(monkeypatch)
 
         dummy_parser = DummyParser(exc=DatabaseError("db query failed"))
-        from tdpservice.parsers import service
+        from tdpservice.parsers.parsing_service import service
 
         monkeypatch.setattr(
             service.ParserFactory, "get_instance", lambda **kwargs: dummy_parser
@@ -396,7 +396,7 @@ class TestParsingServiceExecution:
         setup_service_mocks(monkeypatch)
 
         dummy_parser = DummyParser(exc=RuntimeError("unexpected parser crash"))
-        from tdpservice.parsers import service
+        from tdpservice.parsers.parsing_service import service
 
         monkeypatch.setattr(
             service.ParserFactory, "get_instance", lambda **kwargs: dummy_parser
@@ -449,7 +449,7 @@ class TestParsingServiceExecution:
         setup_service_mocks(monkeypatch)
 
         dummy_parser = DummyParser(exc=RuntimeError("unexpected parser crash"))
-        from tdpservice.parsers import service
+        from tdpservice.parsers.parsing_service import service
 
         monkeypatch.setattr(
             service.ParserFactory, "get_instance", lambda **kwargs: dummy_parser
@@ -475,7 +475,7 @@ class TestParsingServiceExecution:
         setup_service_mocks(monkeypatch)
 
         dummy_parser = DummyParser()
-        from tdpservice.parsers import service
+        from tdpservice.parsers.parsing_service import service
 
         monkeypatch.setattr(
             service.ParserFactory, "get_instance", lambda **kwargs: dummy_parser
@@ -506,7 +506,7 @@ class TestParsingServiceExecution:
         setup_service_mocks(monkeypatch)
 
         dummy_parser = DummyParser(exc=RuntimeError("unexpected crash"))
-        from tdpservice.parsers import service
+        from tdpservice.parsers.parsing_service import service
 
         monkeypatch.setattr(
             service.ParserFactory, "get_instance", lambda **kwargs: dummy_parser
@@ -623,8 +623,8 @@ class TestParsingServiceExecution:
         """Verify PythonParserEngine constructs parser and executes parsing."""
         datafile = DataFileFactory(stt=data_analyst.stt, version=14)
         dummy_parser = DummyParser()
-        from tdpservice.parsers import service
-        from tdpservice.parsers.service import PythonParserEngine
+        from tdpservice.parsers.parsing_service import service
+        from tdpservice.parsers.parsing_service import PythonParserEngine
 
         monkeypatch.setattr(
             service.ParserFactory, "get_instance", lambda **kwargs: dummy_parser
@@ -868,7 +868,7 @@ class TestSummaryStatusAndAggregates:
             datafile=datafile, status=DataFileSummary.Status.PENDING
         )
         fra_called = []
-        from tdpservice.parsers import service
+        from tdpservice.parsers.parsing_service import service
 
         monkeypatch.setattr(
             service,
@@ -891,7 +891,7 @@ class TestSummaryStatusAndAggregates:
             datafile=datafile, status=DataFileSummary.Status.PENDING
         )
         agg_called = []
-        from tdpservice.parsers import service
+        from tdpservice.parsers.parsing_service import service
 
         monkeypatch.setattr(
             service,
@@ -965,7 +965,7 @@ class TestReparseFlowAndNotifications:
             previous_summary_status=DataFileSummary.Status.ACCEPTED,
         )
 
-        from tdpservice.parsers import service
+        from tdpservice.parsers.parsing_service import service
 
         totals_called = []
         monkeypatch.setattr(service, "finish_reparse", lambda *a, **k: True)
@@ -1060,7 +1060,7 @@ class TestShadowPostParseAndEngineFallback:
                 self.parse_called = True
 
         legacy_parser = LegacyParserOnly()
-        from tdpservice.parsers import service
+        from tdpservice.parsers.parsing_service import service
 
         monkeypatch.setattr(
             service.ParserFactory, "get_instance", lambda **kwargs: legacy_parser
