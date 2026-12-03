@@ -277,7 +277,7 @@ class TestParsingServiceExecution:
         handlers = setup_service_mocks(monkeypatch, dfs=dfs)
         dummy_parser = DummyParser()
 
-        from tdpservice.parsers.parsing_service import service
+        from tdpservice.parsers.parsing_service import lifecycle, service
 
         monkeypatch.setattr(
             service.ParserFactory, "get_instance", lambda **kwargs: dummy_parser
@@ -288,7 +288,7 @@ class TestParsingServiceExecution:
         def fake_send(dfs, recipients, is_reprocessed=False):
             captured["recipients"] = list(recipients)
 
-        monkeypatch.setattr(service, "send_data_submitted_email", fake_send)
+        monkeypatch.setattr(lifecycle, "send_data_submitted_email", fake_send)
 
         event_id = uuid.uuid4()
         ps = ParsingService(data_file=datafile, event_id=event_id)
@@ -322,12 +322,12 @@ class TestParsingServiceExecution:
         setup_service_mocks(monkeypatch, dfs=dfs)
         dummy_parser = DummyParser()
 
-        from tdpservice.parsers.parsing_service import service
+        from tdpservice.parsers.parsing_service import lifecycle, service
 
         monkeypatch.setattr(
             service.ParserFactory, "get_instance", lambda **kwargs: dummy_parser
         )
-        monkeypatch.setattr(service, "send_data_submitted_email", lambda *a, **k: None)
+        monkeypatch.setattr(lifecycle, "send_data_submitted_email", lambda *a, **k: None)
 
         ps = ParsingService(data_file=datafile)
         result = ps.parse()
@@ -475,12 +475,12 @@ class TestParsingServiceExecution:
         setup_service_mocks(monkeypatch)
 
         dummy_parser = DummyParser()
-        from tdpservice.parsers.parsing_service import service
+        from tdpservice.parsers.parsing_service import lifecycle, service
 
         monkeypatch.setattr(
             service.ParserFactory, "get_instance", lambda **kwargs: dummy_parser
         )
-        monkeypatch.setattr(service, "send_data_submitted_email", lambda *a, **k: None)
+        monkeypatch.setattr(lifecycle, "send_data_submitted_email", lambda *a, **k: None)
 
         ps = ParsingService(data_file=datafile)
         result = ps.run()
@@ -868,10 +868,10 @@ class TestSummaryStatusAndAggregates:
             datafile=datafile, status=DataFileSummary.Status.PENDING
         )
         fra_called = []
-        from tdpservice.parsers.parsing_service import service
+        from tdpservice.parsers.parsing_service import lifecycle
 
         monkeypatch.setattr(
-            service,
+            lifecycle,
             "fra_total_errors",
             lambda *a, **k: fra_called.append(True) or {"fra": 1},
         )
@@ -891,10 +891,10 @@ class TestSummaryStatusAndAggregates:
             datafile=datafile, status=DataFileSummary.Status.PENDING
         )
         agg_called = []
-        from tdpservice.parsers.parsing_service import service
+        from tdpservice.parsers.parsing_service import lifecycle
 
         monkeypatch.setattr(
-            service,
+            lifecycle,
             "total_errors_by_month",
             lambda *a, **k: agg_called.append(True) or {"agg": 1},
         )
@@ -965,10 +965,10 @@ class TestReparseFlowAndNotifications:
             previous_summary_status=DataFileSummary.Status.ACCEPTED,
         )
 
-        from tdpservice.parsers.parsing_service import service
+        from tdpservice.parsers.parsing_service import lifecycle
 
         totals_called = []
-        monkeypatch.setattr(service, "finish_reparse", lambda *a, **k: True)
+        monkeypatch.setattr(lifecycle, "finish_reparse", lambda *a, **k: True)
         monkeypatch.setattr(
             ReparseMeta,
             "set_total_num_records_post",

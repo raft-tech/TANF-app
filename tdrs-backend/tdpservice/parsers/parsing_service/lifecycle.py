@@ -104,30 +104,20 @@ def update_dfs(
     program_code = _program_code(data_file)
     section_name = _section_name(data_file) or ""
 
-    from tdpservice.parsers.parsing_service import service as _service_mod
-
-    fra_func = getattr(_service_mod, "fra_total_errors", fra_total_errors)
-    case_func = getattr(
-        _service_mod, "case_aggregates_by_month", case_aggregates_by_month
-    )
-    total_func = getattr(
-        _service_mod, "total_errors_by_month", total_errors_by_month
-    )
-
     if program_code == "FRA":
-        dfs.case_aggregates = fra_func(
+        dfs.case_aggregates = fra_total_errors(
             data_file, parser_error_model=parser_error_model
         )
     else:
         if "Case Data" in section_name:
-            dfs.case_aggregates = case_func(
+            dfs.case_aggregates = case_aggregates_by_month(
                 data_file,
                 dfs.status,
                 parser_error_model=parser_error_model,
                 record_model_resolver=record_model_resolver,
             )
         else:
-            dfs.case_aggregates = total_func(
+            dfs.case_aggregates = total_errors_by_month(
                 data_file,
                 dfs.status,
                 parser_error_model=parser_error_model,
@@ -217,24 +207,6 @@ def should_send_reparse_notification(dfs, file_meta, reparse_id) -> bool:
 
 def _notify_data_analysts(data_file, dfs, file_meta=None, reparse_id=None):
     """Send submission email to relevant data analysts."""
-    from tdpservice.email.helpers.data_file import (
-        send_data_submitted_email as _real_send_email,
-    )
-    from tdpservice.scheduling import parser_task
-    from tdpservice.parsers.parsing_service import service as _service_mod
-
-    notifier = send_data_submitted_email
-    if (
-        hasattr(_service_mod, "send_data_submitted_email")
-        and _service_mod.send_data_submitted_email is not _real_send_email
-    ):
-        notifier = _service_mod.send_data_submitted_email
-    elif (
-        hasattr(parser_task, "send_data_submitted_email")
-        and parser_task.send_data_submitted_email is not _real_send_email
-    ):
-        notifier = parser_task.send_data_submitted_email
-
     qs = User.objects.filter(
         stt=data_file.stt,
         account_approval_status=AccountApprovalStatusChoices.APPROVED,
@@ -246,7 +218,7 @@ def _notify_data_analysts(data_file, dfs, file_meta=None, reparse_id=None):
 
     recipients = qs.values_list("username", flat=True).distinct()
     if should_send_reparse_notification(dfs, file_meta, reparse_id):
-        notifier(
+        send_data_submitted_email(
             dfs, recipients, is_reprocessed=(reparse_id is not None)
         )
 
@@ -357,11 +329,7 @@ def _finalize_reparse(
     if data_file is None or file_meta is None:
         return
 
-    from tdpservice.parsers.parsing_service import service as _service_mod
-
-    finish_func = getattr(_service_mod, "finish_reparse", finish_reparse)
-
-    finalized = finish_func(
+    finalized = finish_reparse(
         data_file,
         file_meta,
         success=reparse_success,
