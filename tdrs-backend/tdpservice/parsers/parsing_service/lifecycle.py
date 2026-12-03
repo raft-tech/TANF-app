@@ -345,19 +345,7 @@ def _finalize_reparse(
 
 def _add_unexpected_error(data_file, parse_token=None):
     """Persist a user-facing parser error for unexpected failures."""
-    from tdpservice.parsers.error_generator import (
-        ErrorGeneratorFactory as _real_factory,
-    )
-    from tdpservice.scheduling import parser_task
-
-    factory_cls = ErrorGeneratorFactory
-    if (
-        hasattr(parser_task, "ErrorGeneratorFactory")
-        and parser_task.ErrorGeneratorFactory is not _real_factory
-    ):
-        factory_cls = parser_task.ErrorGeneratorFactory
-
-    generate_error = factory_cls(data_file).get_generator(
+    generate_error = ErrorGeneratorFactory(data_file).get_generator(
         ErrorGeneratorType.MSG_ONLY_PRECHECK,
         None,
     )
