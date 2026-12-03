@@ -29,21 +29,22 @@ from tdpservice.parsers.models import (
     ShadowDataFileSummary,
 )
 from tdpservice.parsers.parser_classes.tdr_parser import TanfDataReportParser
-from tdpservice.parsers.parsing_service import (
-    ParseResult,
-    ParsingService,
-    PythonParserEngine,
+from tdpservice.parsers.parsing_service import ParseResult, ParsingService
+from tdpservice.parsers.parsing_service.engine import PythonParserEngine
+from tdpservice.parsers.parsing_service.lifecycle import (
     _calculate_total_records,
     _finalize_reparse,
     _get_summary_status,
+    should_send_reparse_notification,
+    update_dfs,
+)
+from tdpservice.parsers.parsing_service.table_family import (
     _parser_models_for_mode,
     _program_code,
     _resolve_parse_owner,
     _section_name,
     _shadow_record_model,
     _uses_shadow_table,
-    should_send_reparse_notification,
-    update_dfs,
 )
 from tdpservice.parsers.util import DecoderUnknownException
 from tdpservice.search_indexes.models.reparse_meta import ReparseMeta
@@ -624,7 +625,7 @@ class TestParsingServiceExecution:
         datafile = DataFileFactory(stt=data_analyst.stt, version=14)
         dummy_parser = DummyParser()
         from tdpservice.parsers.parsing_service import service
-        from tdpservice.parsers.parsing_service import PythonParserEngine
+        from tdpservice.parsers.parsing_service.engine import PythonParserEngine
 
         monkeypatch.setattr(
             service.ParserFactory, "get_instance", lambda **kwargs: dummy_parser
