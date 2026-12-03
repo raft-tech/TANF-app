@@ -4,6 +4,7 @@ from typing import Optional, Union
 from uuid import UUID
 
 from tdpservice.data_files.models import DataFile, ShadowDataFile
+from tdpservice.data_files.submission_lifecycle import _coerce_parse_token
 from tdpservice.parsers.factory import ParserFactory
 from tdpservice.parsers.models import DataFileSummary, ShadowDataFileSummary
 
@@ -21,7 +22,7 @@ class PythonParserEngine:
     ):
         self.data_file = data_file
         self.dfs = dfs
-        self.parse_token = parse_token
+        self.parse_token = _coerce_parse_token(parse_token)
 
     def get_parser(self):
         """Construct and return the appropriate parser instance via ParserFactory."""

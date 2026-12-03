@@ -147,14 +147,14 @@ class ParsingService:
         """Finalize Go parser worker execution in its selected table family."""
 ```
 
-### `PythonParserEngine` (`tdpservice/parsers/service.py`)
+### `PythonParserEngine` (`tdpservice/parsers/parsing_service/engine.py`)
 The transient engine isolating legacy Python parsing logic.
 ```python
 class PythonParserEngine:
     def __init__(self, data_file, dfs=None, parse_token=None):
         self.data_file = data_file
         self.dfs = dfs
-        self.parse_token = parse_token
+        self.parse_token = _coerce_parse_token(parse_token)
 
     def get_parser(self):
         """Resolve parser class via ParserFactory."""

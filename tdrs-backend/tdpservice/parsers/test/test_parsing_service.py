@@ -631,7 +631,10 @@ class TestParsingServiceExecution:
             service.ParserFactory, "get_instance", lambda **kwargs: dummy_parser
         )
 
-        engine = PythonParserEngine(data_file=datafile)
+        token = uuid.uuid4()
+        engine = PythonParserEngine(data_file=datafile, parse_token=str(token))
+        assert engine.parse_token == token
+        assert isinstance(engine.parse_token, uuid.UUID)
         parser = engine.get_parser()
         assert parser is dummy_parser
 
