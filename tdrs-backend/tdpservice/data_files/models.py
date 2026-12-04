@@ -215,6 +215,7 @@ class DataFile(FileRecord):
         max_length=16,
         choices=UploadSource.choices,
         default=UploadSource.FRONTEND,
+        db_default=UploadSource.FRONTEND,
         verbose_name="Upload Source",
     )
 

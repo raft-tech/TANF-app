@@ -16,6 +16,7 @@ class Migration(migrations.Migration):
             field=models.CharField(
                 choices=[('API', 'API'), ('Frontend', 'Frontend')],
                 default='Frontend',
+                db_default='Frontend',
                 max_length=16,
                 verbose_name='Upload Source',
             ),
@@ -26,6 +27,7 @@ class Migration(migrations.Migration):
             field=models.CharField(
                 choices=[('API', 'API'), ('Frontend', 'Frontend')],
                 default='Frontend',
+                db_default='Frontend',
                 max_length=16,
                 verbose_name='Upload Source',
             ),
