@@ -18,7 +18,7 @@ from urllib.parse import unquote, urlsplit
 from urllib.request import urlopen
 
 import pytest
-from celery import Celery
+from celery import Celery, current_app
 from prometheus_client import CollectorRegistry, generate_latest
 from prometheus_client.parser import text_string_to_metric_families
 from redis import Redis
@@ -171,6 +171,7 @@ def _verify_task_metrics(port: int, app: Celery) -> None:
 
 def test_exporter_recovers_with_live_workers(tmp_path: Path) -> None:
     """Serve idle and task metrics, recover from a Redis outage and restart on exit."""
+    previous_app = current_app._get_current_object()
     redis_port, metrics_port = _free_port(), _free_port()
     redis = _redis_command() + ["--port", str(redis_port)]
     url = f"redis://127.0.0.1:{redis_port}/0"
@@ -193,7 +194,13 @@ def test_exporter_recovers_with_live_workers(tmp_path: Path) -> None:
             ["bash", "./celery_exporter_start.sh"], cwd=BACKEND, env=env,
             stdout=output, stderr=output,
         ) as supervisor,
-        Celery("exporter-test", broker=url, task_protocol=1, task_send_sent_event=True) as app,
+        Celery(
+            "exporter-test",
+            set_as_current=False,
+            broker=url,
+            task_protocol=1,
+            task_send_sent_event=True,
+        ) as app,
     ):
         _wait_for(lambda: _metric(metrics_port, "celery_active_worker_count", queue_name="celery") == 1,
                   "an idle worker on the main queue")
@@ -222,6 +229,8 @@ def test_exporter_recovers_with_live_workers(tmp_path: Path) -> None:
             _wait_for(lambda: _metric(metrics_port, "celery_active_worker_count", queue_name="celery") == 0,
                       "a zero count on the expected queue after worker loss")
             assert _metric(metrics_port, "celery_expected_queue", queue_name="celery") == 1
+
+    assert current_app._get_current_object() is previous_app
 
 
 def test_exporter_checks_redis_certificate_and_hostname(tmp_path: Path) -> None:
