@@ -1,0 +1,139 @@
+rule_files:
+  - ../prometheus/alerts.yml
+  - ../prometheus/celery-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: Idle workers and an obsolete queue during a brief scrape interruption
+    interval: 1m
+    input_series:
+      - series: 'up{env="dev",job="tdp-celery-test",instance="celery:9808",service="tdp-celery"}'
+        values: '1+0x79 0 1+0x50'
+      - series: 'celery_expected_queue{env="dev",job="tdp-celery-test",instance="celery:9808",service="tdp-celery",queue_name="test"}'
+        values: '1+0x79 stale 1+0x50'
+      - series: 'celery_active_worker_count{env="dev",job="tdp-celery-test",instance="celery:9808",service="tdp-celery",queue_name="test"}'
+        values: '1+0x79 stale 1+0x50'
+      - series: 'celery_active_worker_count{env="dev",job="tdp-celery-test",instance="celery:9808",service="tdp-celery",queue_name="retired"}'
+        values: '0+0x79 stale 0+0x50'
+      - series: 'celery_queue_length{env="dev",job="tdp-celery-test",instance="celery:9808",service="tdp-celery",queue_name="test"}'
+        values: '0+0x79 stale 0+0x50'
+    alert_rule_test:
+      - {eval_time: 80m, alertname: CeleryExporterUnavailable, exp_alerts: []}
+      - {eval_time: 80m, alertname: CeleryWorkerMetricsMissing, exp_alerts: []}
+      - {eval_time: 2h, alertname: CeleryExporterUnavailable, exp_alerts: []}
+      - {eval_time: 2h, alertname: CeleryWorkerDown, exp_alerts: []}
+      - {eval_time: 2h, alertname: CeleryWorkerMetricsMissing, exp_alerts: []}
+      - {eval_time: 2h, alertname: LowScrapeAvailability24h, exp_alerts: []}
+
+  - name: Sustained exporter outage and recovery with low historical availability
+    interval: 1m
+    input_series:
+      - series: 'up{env="dev",job="tdp-celery-develop",instance="celery:9808",service="tdp-celery"}'
+        values: '1+0x1439 0+0x119 1+0x1440'
+      # Synthetic controls prove that both stale zero counts and absent series are gated by up.
+      - series: 'celery_expected_queue{env="dev",job="tdp-celery-develop",instance="celery:9808",service="tdp-celery",queue_name="develop"}'
+        values: '1+0x3000'
+      - series: 'celery_active_worker_count{env="dev",job="tdp-celery-develop",instance="celery:9808",service="tdp-celery",queue_name="develop"}'
+        values: '1+0x1439 0+0x119 1+0x1440'
+      - series: 'celery_expected_queue{env="dev",job="tdp-celery-develop",instance="celery:9808",service="tdp-celery",queue_name="lifecycle"}'
+        values: '1+0x3000'
+      - series: 'celery_active_worker_count{env="dev",job="tdp-celery-develop",instance="celery:9808",service="tdp-celery",queue_name="lifecycle"}'
+        values: '1+0x1439 stale _x118 1+0x1440'
+    alert_rule_test:
+      - {eval_time: 24h1m, alertname: CeleryExporterUnavailable, exp_alerts: []}
+      - eval_time: 24h2m
+        alertname: CeleryExporterUnavailable
+        exp_alerts:
+          - exp_labels: &develop
+              env: dev
+              job: tdp-celery-develop
+              instance: celery:9808
+              service: tdp-celery
+              severity: WARNING
+            exp_annotations:
+              summary: "Prometheus cannot scrape the Celery exporter for tdp-celery-develop."
+              description: "Scrapes of celery:9808 have failed for at least 2 minutes. Check the Prometheus target error and exporter logs, and verify worker responsiveness separately."
+      - {eval_time: 25h, alertname: CeleryWorkerDown, exp_alerts: []}
+      - {eval_time: 25h, alertname: CeleryWorkerMetricsMissing, exp_alerts: []}
+      - {eval_time: 26h, alertname: CeleryExporterUnavailable, exp_alerts: []}
+      - {eval_time: 26h, alertname: CeleryWorkerDown, exp_alerts: []}
+      - {eval_time: 26h, alertname: CeleryWorkerMetricsMissing, exp_alerts: []}
+      - eval_time: 26h
+        alertname: LowScrapeAvailability24h
+        exp_alerts:
+          - exp_labels: *develop
+            exp_annotations:
+              summary: "24-hour scrape availability for tdp-celery-develop is below 95%."
+              description: "Prometheus scrape success for tdp-celery-develop (celery:9808) has been below 95% over the preceding 24 hours for at least 30 minutes. Current scrape status is available on the Prometheus targets page."
+      - {eval_time: 50h, alertname: LowScrapeAvailability24h, exp_alerts: []}
+
+  - name: Loss and recovery of a production worker on one expected queue
+    interval: 1m
+    input_series:
+      - series: 'up{env="production",job="tdp-celery-prod",instance="celery:9808",service="tdp-celery"}'
+        values: '1+0x20'
+      - series: 'celery_expected_queue{env="production",job="tdp-celery-prod",instance="celery:9808",service="tdp-celery",queue_name="prod"}'
+        values: '1+0x20'
+      - series: 'celery_expected_queue{env="production",job="tdp-celery-prod",instance="celery:9808",service="tdp-celery",queue_name="lifecycle"}'
+        values: '1+0x20'
+      - series: 'celery_active_worker_count{env="production",job="tdp-celery-prod",instance="celery:9808",service="tdp-celery",queue_name="prod"}'
+        values: '1+0x20'
+      - series: 'celery_active_worker_count{env="production",job="tdp-celery-prod",instance="celery:9808",service="tdp-celery",queue_name="lifecycle"}'
+        values: '1+0x2 0+0x11 1+0x5'
+    alert_rule_test:
+      - {eval_time: 12m, alertname: CeleryWorkerDown, exp_alerts: []}
+      - eval_time: 13m
+        alertname: CeleryWorkerDown
+        exp_alerts:
+          - exp_labels:
+              env: production
+              job: tdp-celery-prod
+              instance: celery:9808
+              service: tdp-celery
+              queue_name: lifecycle
+              severity: ERROR
+            exp_annotations:
+              summary: "No Celery workers are responding for tdp-celery-prod/lifecycle."
+              description: "The exporter reports zero responding workers on the expected queue lifecycle for at least 10 minutes. Check the worker processes and their queue bindings."
+      - {eval_time: 13m, alertname: CeleryExporterUnavailable, exp_alerts: []}
+      - {eval_time: 13m, alertname: CeleryWorkerMetricsMissing, exp_alerts: []}
+      - {eval_time: 15m, alertname: CeleryWorkerDown, exp_alerts: []}
+
+  - name: Missing worker counts and a responding exporter without expected queues
+    interval: 1m
+    input_series:
+      - series: 'up{env="staging",job="tdp-celery-staging",instance="a:9808",service="tdp-celery"}'
+        values: '1+0x15'
+      - series: 'up{env="staging",job="tdp-celery-staging",instance="b:9808",service="tdp-celery"}'
+        values: '1+0x15'
+      - series: 'celery_expected_queue{env="staging",job="tdp-celery-staging",instance="a:9808",service="tdp-celery",queue_name="staging"}'
+        values: '1+0x15'
+      - series: 'celery_active_worker_count{env="staging",job="tdp-celery-staging",instance="b:9808",service="tdp-celery",queue_name="staging"}'
+        values: '0+0x15'
+    alert_rule_test:
+      - {eval_time: 4m, alertname: CeleryWorkerMetricsMissing, exp_alerts: []}
+      - eval_time: 12m
+        alertname: CeleryWorkerMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              env: staging
+              job: tdp-celery-staging
+              instance: a:9808
+              service: tdp-celery
+              queue_name: staging
+              severity: WARNING
+            exp_annotations:
+              summary: "Celery worker metrics are missing for tdp-celery-staging."
+              description: "Scrapes of a:9808 succeed, but the worker count for staging is missing for at least 5 minutes. Check the deployed exporter and its metrics configuration."
+          - exp_labels:
+              env: staging
+              job: tdp-celery-staging
+              instance: b:9808
+              service: tdp-celery
+              severity: WARNING
+            exp_annotations:
+              summary: "Celery worker metrics are missing for tdp-celery-staging."
+              description: "Scrapes of b:9808 succeed, but no expected queues are reported for at least 5 minutes. Check the deployed exporter and its metrics configuration."
+      - {eval_time: 12m, alertname: CeleryWorkerDown, exp_alerts: []}
+      - {eval_time: 12m, alertname: CeleryExporterUnavailable, exp_alerts: []}
