@@ -35,6 +35,10 @@ route:
 
   # The child route trees.
   routes:
+    - matchers:
+        - alertname="KnowledgeCenterCheckFailed"
+        - env="production"
+      receiver: mattermost
     # Retain the previous name while Alertmanager and Prometheus roll out separately.
     - matchers:
         - alertname=~"UpTime|LowScrapeAvailability24h"
