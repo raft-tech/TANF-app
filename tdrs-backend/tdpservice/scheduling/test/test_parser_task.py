@@ -655,7 +655,7 @@ def test_update_dfs_uses_case_aggregates(monkeypatch, stt):
         lambda *a, **kwargs: {"case": 2},
     )
     monkeypatch.setattr(
-        parsing_service,
+        parsing_service_lifecycle,
         "total_errors_by_month",
         lambda *a, **kwargs: pytest.fail("total_errors_by_month should not be used"),
     )
@@ -680,7 +680,7 @@ def test_update_dfs_uses_total_errors(monkeypatch, stt):
     )
 
     monkeypatch.setattr(
-        parsing_service,
+        parsing_service_lifecycle,
         "case_aggregates_by_month",
         lambda *a, **kwargs: pytest.fail("case_aggregates_by_month should not be used"),
     )

@@ -21,60 +21,41 @@ from tdpservice.data_files.submission_lifecycle import (
     StaleParseOwnership,
     _coerce_parse_token,
     begin_parse,
-    finish_reparse,  # noqa: F401
     record_parse_dispatch_failure,
     record_shadow_parse_state,
 )
-from tdpservice.email.helpers.data_file import (  # noqa: F401
-    send_data_submitted_email,
-)
 from tdpservice.log_handler import change_log_filename
-from tdpservice.parsers.aggregates import (  # noqa: F401
-    case_aggregates_by_month,
-    fra_total_errors,
-    total_errors_by_month,
-)
 from tdpservice.parsers.error_generator import (  # noqa: F401
     ErrorGeneratorFactory,
 )
-from tdpservice.parsers.factory import ParserFactory
+from tdpservice.parsers.factory import ParserFactory  # noqa: F401
 from tdpservice.parsers.models import (
     DataFileSummary,
-    ParserError,
     ShadowDataFileSummary,
-    ShadowParserError,
 )
 from tdpservice.parsers.util import DecoderUnknownException, log_parser_exception
 
-from .classes import ParseResult, ParserModelSet  # noqa: F401
-from .engine import PythonParserEngine  # noqa: F401
+from .classes import ParseResult
+from .engine import PythonParserEngine
 from .lifecycle import (  # noqa: F401
-    _add_unexpected_error,
-    _calculate_total_records,
-    _count_parser_errors,
     _finalize_parse,
     _finalize_reparse,
     _get_execution_metadata,
-    _get_summary_status,
     _handle_parse_failure,
     _notify_data_analysts,
     _record_failed_parse,
     _reject_dfs,
     _transition_parse_outcome,
     set_error_report,
-    should_send_reparse_notification,
     update_dfs,
 )
-from .table_family import (  # noqa: F401
+from .table_family import (
     _parse_write_scope,
     _parser_models_for_instance,
     _parser_models_for_mode,
-    _production_parser_models,
     _program_code,
     _resolve_parse_owner,
     _section_name,
-    _shadow_parser_models,
-    _shadow_record_model,
     _uses_shadow_table,
 )
 
@@ -770,44 +751,29 @@ __all__ = [
     "GO_PARSER_TASK_NAME",
     "DataFileSummary",
     "ErrorGeneratorFactory",
+    "ErrorReportFactory",
     "ParseResult",
-    "ParserError",
     "ParserFactory",
-    "ParserModelSet",
     "ParsingService",
     "PythonParserEngine",
     "ShadowDataFileSummary",
-    "ShadowParserError",
-    "_add_unexpected_error",
-    "_calculate_total_records",
-    "_count_parser_errors",
     "_finalize_parse",
     "_finalize_reparse",
     "_get_execution_metadata",
-    "_get_summary_status",
     "_handle_parse_failure",
     "_notify_data_analysts",
     "_parse_write_scope",
     "_parser_models_for_instance",
     "_parser_models_for_mode",
-    "_production_parser_models",
     "_program_code",
     "_record_failed_parse",
     "_reject_dfs",
     "_resolve_parse_owner",
     "_section_name",
-    "_shadow_parser_models",
-    "_shadow_record_model",
     "_transition_parse_outcome",
     "_uses_shadow_table",
-    "case_aggregates_by_month",
     "change_log_filename",
-    "finish_reparse",
-    "fra_total_errors",
     "logger",
-    "send_data_submitted_email",
     "set_error_report",
-    "should_send_reparse_notification",
-    "total_errors_by_month",
     "update_dfs",
 ]

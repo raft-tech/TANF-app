@@ -40,7 +40,7 @@ The service supports both:
 
 ## Core Classes & Architecture
 
-The parsing service domain is organized under [`tdpservice.parsers.parsing_service`](file:///Users/hschwarz/Documents/Projects/TDP/dev/TANF-app/tdrs-backend/tdpservice/parsers/parsing_service/__init__.py):
+The parsing service domain is organized under [`tdpservice.parsers.parsing_service`](parsing_service/__init__.py):
 
 ```
 tdpservice/parsers/
@@ -54,7 +54,7 @@ tdpservice/parsers/
 ```
 
 ### `ParsingService`
-Defined in [`tdpservice.parsers.parsing_service.service`](file:///Users/hschwarz/Documents/Projects/TDP/dev/TANF-app/tdrs-backend/tdpservice/parsers/parsing_service/service.py) (and re-exported via [`tdpservice.parsers.parsing_service`](file:///Users/hschwarz/Documents/Projects/TDP/dev/TANF-app/tdrs-backend/tdpservice/parsers/parsing_service/__init__.py)).
+Defined in [`tdpservice.parsers.parsing_service.service`](parsing_service/service.py) (and re-exported via [`tdpservice.parsers.parsing_service`](parsing_service/__init__.py)).
 
 `ParsingService` is responsible for enforcing precondition invariants (valid initial state, file existence, parse ownership tokens), instantiating the appropriate parser via `ParserFactory`, executing the parse lifecycle, creating/updating `DataFileSummary`, updating the lifecycle state via `DataFileStateTransition` (with execution metrics appended to `metadata`), and returning a structured `ParseResult`.
 
@@ -108,7 +108,7 @@ To ensure memory safety and clean Celery serialization across Redis brokers, `Pa
 
 ## Execution Metadata & State Transitions
 
-Parse execution metrics are appended directly to the `metadata` JSON field on the terminal [`DataFileStateTransition`](file:///Users/hschwarz/Documents/Projects/TDP/dev/TANF-app/tdrs-backend/tdpservice/data_files/models.py) record (e.g. `COMPLETED`, `PARSED_WITH_ERRORS`, or `PARSE_FAILED`) for both production `DataFile` and `ShadowDataFile` instances.
+Parse execution metrics are appended directly to the `metadata` JSON field on the terminal [`DataFileStateTransition`](../data_files/models.py) record (e.g. `COMPLETED`, `PARSED_WITH_ERRORS`, or `PARSE_FAILED`) for both production `DataFile` and `ShadowDataFile` instances.
 
 ### Transition Metadata Fields
 | Field | Type | Description |
@@ -145,7 +145,7 @@ else:
 ```
 
 ### 2. Celery Asynchronous Task Delegation
-In [`tdpservice.scheduling.parser_task`](file:///Users/hschwarz/Documents/Projects/TDP/dev/TANF-app/tdrs-backend/tdpservice/scheduling/parser_task.py), the `@shared_task def parse` delegates directly to `ParsingService`:
+In [`tdpservice.scheduling.parser_task`](../scheduling/parser_task.py), the `@shared_task def parse` delegates directly to `ParsingService`:
 
 ```python
 @shared_task
