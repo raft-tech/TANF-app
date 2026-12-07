@@ -215,6 +215,15 @@ class PipelineRunLauncher:
             self.pipeline_run = pipeline_run
             return False
 
+        stale_cutoff = now - COMPLETION_CLAIM_TTL
+        active_running = incomplete_nodes.filter(
+            status=ETLNodeRun.Status.RUNNING,
+            started_at__gt=stale_cutoff,
+        )
+        if active_running.exists():
+            self.pipeline_run = pipeline_run
+            return False
+
         incomplete_nodes.filter(status=ETLNodeRun.Status.RUNNING).update(
             status=ETLNodeRun.Status.PENDING
         )

@@ -768,7 +768,8 @@ def test_finalize_recovers_interrupted_completion_nodes_after_stale_claim():
         status=ETLNodeRun.Status.SUCCEEDED
     )
     pipeline_run.node_runs.filter(node_key="notify_second").update(
-        status=ETLNodeRun.Status.RUNNING
+        status=ETLNodeRun.Status.RUNNING,
+        started_at=timezone.now() - timedelta(minutes=10),
     )
 
     result = PipelineRunLauncher(
@@ -825,6 +826,50 @@ def test_finalize_skips_while_fresh_completion_claim_is_active():
     ).finalize()
 
     assert result["already_finalized"] is True
+    assert calls == []
+
+
+@pytest.mark.django_db
+def test_finalize_skips_when_running_completion_node_started_recently():
+    """A slow-but-still-active RUNNING completion node is not reset or re-run."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    calls = []
+
+    def notify(context):
+        calls.append("notify")
+
+    definition = _definition(
+        [_node("extract"), _node("notify", notify)],
+        completion_keys=("notify",),
+    )
+    pipeline_run = PipelineRunFactory(definition).create(
+        parameters={"fiscal_year": 2026},
+        trigger_source=ETLPipelineRun.TriggerSource.ADMIN,
+    )
+    pipeline_run.status = ETLPipelineRun.Status.SUCCEEDED
+    pipeline_run.metadata = {
+        "completion_claimed_at": (timezone.now() - timedelta(minutes=10)).isoformat()
+    }
+    pipeline_run.save(update_fields=["status", "metadata", "updated_at"])
+    pipeline_run.node_runs.filter(node_key="extract").update(
+        status=ETLNodeRun.Status.SUCCEEDED
+    )
+    pipeline_run.node_runs.filter(node_key="notify").update(
+        status=ETLNodeRun.Status.RUNNING,
+        started_at=timezone.now() - timedelta(seconds=30),
+    )
+
+    result = PipelineRunLauncher(
+        pipeline_run=pipeline_run,
+        definition=definition,
+    ).finalize()
+
+    notify_run = pipeline_run.node_runs.get(node_key="notify")
+    assert result["already_finalized"] is True
+    assert notify_run.status == ETLNodeRun.Status.RUNNING
     assert calls == []
 
 
