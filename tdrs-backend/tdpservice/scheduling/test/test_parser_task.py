@@ -955,7 +955,7 @@ def test_post_parse_can_finalize_production_summary(monkeypatch, stt):
     assert "data_file.txt_error_report" in summary.error_report.name
     assert shadow_summary.status == DataFileSummary.Status.PENDING
     assert datafile.state == SubmissionState.PARSED_WITH_ERRORS
-    assert sent["called"] is False
+    assert sent["called"] is True
 
 
 @pytest.mark.django_db

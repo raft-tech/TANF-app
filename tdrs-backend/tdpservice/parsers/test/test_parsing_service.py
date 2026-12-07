@@ -548,13 +548,23 @@ class TestParsingServiceExecution:
         ).exists()
         assert not DataFileStateTransition.objects.for_object(shadow_datafile).exists()
 
-    def test_post_parse_production_success(self, data_analyst):
-        """Verify post_parse finalizes production data file summary and transitions state."""
+    def test_post_parse_production_success(self, monkeypatch, data_analyst):
+        """Verify post_parse finalizes production summary, transitions state, and notifies."""
+        from tdpservice.parsers.parsing_service import lifecycle
+
         datafile = DataFileFactory(
             stt=data_analyst.stt,
             version=10,
             state=SubmissionState.VIRUS_SCAN_COMPLETED,
         )
+        notified = {}
+
+        def fake_send(dfs, recipients, is_reprocessed=False):
+            notified["recipients"] = list(recipients)
+            notified["is_reprocessed"] = is_reprocessed
+
+        monkeypatch.setattr(lifecycle, "send_data_submitted_email", fake_send)
+
         ps = ParsingService(data_file=datafile)
         ps.post_parse(table_mode="go-only")
 
@@ -562,6 +572,8 @@ class TestParsingServiceExecution:
         dfs = DataFileSummary.objects.get(datafile=datafile)
         assert dfs.status == DataFileSummary.Status.ACCEPTED
         assert datafile.state == SubmissionState.PARSE_COMPLETED
+        assert data_analyst.username in notified["recipients"]
+        assert notified["is_reprocessed"] is False
 
     def test_post_parse_production_error(self, data_analyst):
         """Verify post_parse handles parse_error for production data file."""
