@@ -5,7 +5,7 @@ import json
 import logging
 from datetime import datetime, timedelta
 
-from celery import chord
+from celery import chord, signature
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
@@ -125,8 +125,6 @@ class PipelineRunLauncher:
 
     def launch(self):
         """Queue the pipeline-owned Canvas for a pipeline run."""
-        from tdpservice.etl.tasks import finalize_pipeline_run
-
         if self.pipeline_run.status == ETLPipelineRun.Status.PENDING:
             self.pipeline_run.status = ETLPipelineRun.Status.RUNNING
             self.pipeline_run.started_at = timezone.now()
@@ -135,7 +133,11 @@ class PipelineRunLauncher:
         pipeline_canvas = self.definition.build_canvas(self.pipeline_run.id)
         _attach_error_callback(
             pipeline_canvas,
-            finalize_pipeline_run.si(self.pipeline_run.id),
+            signature(
+                "tdpservice.etl.tasks.finalize_pipeline_run",
+                args=(self.pipeline_run.id,),
+                immutable=True,
+            ),
         )
         return pipeline_canvas.apply_async()
 
