@@ -1,6 +1,6 @@
 # Dedicated Parsing Service Architecture & Lifecycle Flow
 
-This document details the refactored parsing architecture in the TDP backend ([Issue #5570](https://github.com/raft-tech/TANF-app/issues/5570)). It explains how [`ParsingService`](../../tdrs-backend/tdpservice/parsers/service.py) decouples parsing lifecycle management from Celery task execution, how traffic is routed between the Python and Go parsers, how the transient Python parser engine is separated from permanent Django lifecycle concerns, and how post-parse finalization is unified across all execution modes.
+This document details the refactored parsing architecture in the TDP backend ([Issue #5570](https://github.com/raft-tech/TANF-app/issues/5570)). It explains how [`ParsingService`](../../tdrs-backend/tdpservice/parsers/parsing_service/service.py) decouples parsing lifecycle management from Celery task execution, how traffic is routed between the Python and Go parsers, how the transient Python parser engine is separated from permanent Django lifecycle concerns, and how post-parse finalization is unified across all execution modes.
 
 ---
 
@@ -23,15 +23,14 @@ Historically, file parsing was implemented inside [`tdpservice.scheduling.parser
 
 ### Core Architectural Decisions
 
-- **Permanent Lifecycle Orchestrator**: [`ParsingService`](../../tdrs-backend/tdpservice/parsers/service.py#L779) is the permanent orchestrator for DataFile submission lifecycles. It permanently owns:
-  - Task scheduling and route evaluation (`ParsingService.schedule()`).
+- **Permanent Lifecycle Orchestrator**: [`ParsingService`](../../tdrs-backend/tdpservice/parsers/parsing_service/service.py) is the permanent orchestrator for DataFile submission lifecycles. It permanently owns:
   - Concurrency ownership locking and token verification (`claim_parse`, `parse_token`).
   - Terminal state transitions (`SubmissionState.PARSE_COMPLETED`, `PARSED_WITH_ERRORS`, `PARSE_FAILED`).
-  - Post-parse finalization for both Python and Go (`post_parse()`).
+  - Post-parse finalization for Go (`post_parse()`).
   - DataFileSummary aggregate calculations, error report generation, and analyst email notifications.
-- **Decoupled Transient Engine**: The legacy Python parsing execution is isolated inside [`PythonParserEngine`](../../tdrs-backend/tdpservice/parsers/service.py#L740). When the team moves 100% of traffic to Go, **only `PythonParserEngine` and its subpackages are deleted**—the lifecycle service remains 100% intact.
-- **Ultra-Thin Celery Task Layer**: [`tdpservice.scheduling.parser_task`](../../tdrs-backend/tdpservice/scheduling/parser_task.py) is reduced to an ~80-line module containing strictly `@shared_task` decorators and backward-compatible dispatch shims.
-- **Memory Safety & Serialization**: [`ParseResult`](../../tdrs-backend/tdpservice/parsers/service.py#L78) stores total error counts lazily and implements `to_dict()`, ensuring Celery tasks return only lightweight JSON primitives.
+- **Task Scheduling & Routing**: [`tdpservice.scheduling.parser_task`](../../tdrs-backend/tdpservice/scheduling/parser_task.py) owns Celery task definitions, feature-flag route evaluation (`resolve_or_reuse_parser_mode()`), and queueing (`queue_parse()`, `queue_go_parse()`), delegating execution and post-parse finalization to `ParsingService`.
+- **Decoupled Transient Engine**: The legacy Python parsing execution is isolated inside [`PythonParserEngine`](../../tdrs-backend/tdpservice/parsers/parsing_service/engine.py). When the team moves 100% of traffic to Go, **only `PythonParserEngine`, `ParsingService.run()`, and the legacy parser classes are deleted**—the lifecycle and post-parse service remains 100% intact.
+- **Memory Safety & Serialization**: [`ParseResult`](../../tdrs-backend/tdpservice/parsers/parsing_service/classes.py) stores total error counts lazily and implements `to_dict()`, ensuring Celery tasks return only lightweight JSON primitives.
 
 ---
 
@@ -49,7 +48,7 @@ When a data file is uploaded to TDP, it flows through three pre-parsing stages:
 [ ClamAV Antivirus Scan ] ──► VIRUS_SCAN_COMPLETED
            │
            ▼
-[ ParsingService.schedule() ] (alias: queue_parse)
+[ parser_task.queue_parse() ]
     ├─ 1. resolve_or_reuse_parser_mode() ──► Evaluates "go_parser_mode" flag or reuses mode
     ├─ 2. claim_parse() ──────────────────► Issues exclusive UUID parse_token lock
     └─ 3. create_or_update_shadow_data_file() [if in go-shadow mode]
@@ -61,11 +60,11 @@ When a data file is uploaded to TDP, it flows through three pre-parsing stages:
 - **`API`**: Upload initiated via automated machine-to-machine API client with Bearer token authentication.
 
 ### 2. Antivirus Scan
-The submission transitions to `VIRUS_SCAN_PENDING` and is scanned by ClamAV. Upon clean scan completion, the file transitions to `VIRUS_SCAN_COMPLETED` and invokes `ParsingService.schedule()`.
+The submission transitions to `VIRUS_SCAN_PENDING` and is scanned by ClamAV. Upon clean scan completion, the file transitions to `VIRUS_SCAN_COMPLETED` and invokes `parser_task.queue_parse()`.
 
 ### 3. Concurrency Lock & Mode Resolution
-[`ParsingService.schedule(data_file_id)`](../../tdrs-backend/tdpservice/parsers/service.py#L827):
-1. **Mode Resolution**: Queries [`resolve_or_reuse_parser_mode(data_file_id)`](../../tdrs-backend/tdpservice/parsers/service.py#L638). If `data_file.parser_mode` is already persisted (such as during a reparse), it reuses that mode; otherwise, it evaluates the `go_parser_mode` feature flag.
+[`parser_task.queue_parse(data_file_id)`](../../tdrs-backend/tdpservice/scheduling/parser_task.py):
+1. **Mode Resolution**: Queries [`resolve_or_reuse_parser_mode(data_file_id)`](../../tdrs-backend/tdpservice/scheduling/parser_task.py). If `data_file.parser_mode` is already persisted (such as during a reparse), it reuses that mode; otherwise, it evaluates the `go_parser_mode` feature flag.
 2. **Shadow Preparation**: In `go-shadow` mode, provisions or updates [`ShadowDataFile`](../../tdrs-backend/tdpservice/data_files/models.py) to mirror the production submission metadata.
 3. **Parse Token Claim**: Calls [`claim_parse(data_file)`](../../tdrs-backend/tdpservice/data_files/submission_lifecycle.py#L31), allocating an exclusive UUID `parse_token`. Any subsequent writes must present this token via [`parse_write_scope`](../../tdrs-backend/tdpservice/data_files/submission_lifecycle.py#L30) to prevent concurrent or stale task overwrites.
 
@@ -85,7 +84,7 @@ Traffic is routed dynamically based on [`GoParserMode`](../../tdrs-backend/tdpse
 1. **Celery Wrapper**: Celery task `parse(data_file_id, ...)` runs on the Python worker queue.
 2. **Service Construction**: Instantiates `service = ParsingService(data_file=data_file, ...)` and executes `result = service.run()`.
 3. **Precondition Validation**: Checks that the file exists, the submission is in an allowable parse-queueable state, and the `parse_token` matches the active claim.
-4. **Engine Delegation**: Calls [`PythonParserEngine`](../../tdrs-backend/tdpservice/parsers/service.py#L740), which queries [`ParserFactory.get_instance`](../../tdrs-backend/tdpservice/parsers/factory.py) to select:
+4. **Engine Delegation**: Calls [`PythonParserEngine`](../../tdrs-backend/tdpservice/parsers/parsing_service/engine.py), which queries [`ParserFactory.get_instance`](../../tdrs-backend/tdpservice/parsers/factory.py) to select:
    - `TanfDataReportParser` (TANF / SSP / Tribal)
    - `FRAParser` (FRA Work Outcomes)
    - `ProgramAuditParser` (Audit submissions)
@@ -98,7 +97,7 @@ Traffic is routed dynamically based on [`GoParserMode`](../../tdrs-backend/tdpse
    - Sends notification emails to STT Data Analysts via [`send_data_submitted_email`](../../tdrs-backend/tdpservice/email/helpers/data_file.py).
 
 ### Path B: `go-shadow` Dual Dispatch Flow
-1. **Parallel Dispatch**: `ParsingService.schedule()` dispatches:
+1. **Parallel Dispatch**: `parser_task.queue_parse()` dispatches:
    - Python parse task `parse.delay(...)` to default `celery` queue.
    - Go parse task `queue_go_parse(...)` to dedicated `go-parser` Redis queue.
 2. **Isolated Processing**:
@@ -110,7 +109,7 @@ Traffic is routed dynamically based on [`GoParserMode`](../../tdrs-backend/tdpse
 4. **Audit Parity Testing**: Diffs between production and shadow tables verify that Go produces byte-for-byte and error-for-error equivalence before live traffic is switched.
 
 ### Path C: `go-only` Production Execution Flow
-1. **Direct Dispatch**: `ParsingService.schedule()` transitions `DataFile.state` directly to `PARSE_STARTED` (`actor="go_parser"`) and dispatches `queue_go_parse(table_mode="go-only")`. Python parsing is bypassed.
+1. **Direct Dispatch**: `parser_task.queue_parse()` transitions `DataFile.state` directly to `PARSE_STARTED` (`actor="go_parser"`) and dispatches `queue_go_parse(table_mode="go-only")`. Python parsing is bypassed.
 2. **High-Performance Worker**: The external Go worker streams and validates the file, inserting records and errors directly into production tables.
 3. **Authoritative Finalization**:
    - The Go worker invokes `post_parse(data_file_id, table_mode="go-only")`.
@@ -121,7 +120,7 @@ Traffic is routed dynamically based on [`GoParserMode`](../../tdrs-backend/tdpse
 
 ## 4. Key Architectural Components
 
-### `ParsingService` (`tdpservice/parsers/service.py`)
+### `ParsingService` (`tdpservice/parsers/parsing_service/service.py`)
 The permanent lifecycle orchestrator.
 ```python
 class ParsingService:
@@ -131,10 +130,6 @@ class ParsingService:
     @property
     def uses_shadow_table(self) -> bool:
         """Return True if bound to a ShadowDataFile."""
-
-    @classmethod
-    def schedule(cls, data_file_id: int, reparse_id=None, event_id=None) -> uuid.UUID:
-        """Route, lock, and schedule parse execution across worker queues."""
 
     @classmethod
     def for_post_parse(cls, data_file_id: int, table_mode=None, ...) -> "ParsingService":
@@ -220,15 +215,15 @@ def parse(data_file_id, ...):
 ### Scheduling a Data File for Parsing
 To dispatch a submission through the standard routing pipeline:
 ```python
-from tdpservice.parsers.service import ParsingService
+from tdpservice.scheduling import parser_task
 
-parse_token = ParsingService.schedule(data_file_id=data_file.id)
+parse_token = parser_task.queue_parse(data_file_id=data_file.id)
 ```
 
 ### Running Synchronously (Tests & CLI Tools)
 To parse a file synchronously in a unit test or management command without Celery:
 ```python
-from tdpservice.parsers.service import ParsingService
+from tdpservice.parsers.parsing_service import ParsingService
 
 service = ParsingService(data_file=data_file)
 result = service.run()
@@ -242,7 +237,7 @@ else:
 ### Finalizing Go Parser Output
 When a Go worker completes, it posts to the `post_parse` task:
 ```python
-from tdpservice.parsers.service import ParsingService
+from tdpservice.parsers.parsing_service import ParsingService
 
 service = ParsingService.for_post_parse(
     data_file_id=data_file.id,
@@ -258,10 +253,10 @@ service.post_parse(parse_error=None)
 Once shadow parity testing confirms that the Go parser matches the Python parser with 100% fidelity:
 1. **Update Feature Flag**: Set `go_parser_mode` to `{"mode": "go-only"}` in production. All incoming submissions will route directly to Go.
 2. **Remove Python Engine**:
-   - Delete `PythonParserEngine` from `tdpservice/parsers/service.py`.
+   - Delete `tdpservice/parsers/parsing_service/engine.py` (`PythonParserEngine`) and `ParsingService.run()`.
    - Remove `tdpservice/parsers/tanf/`, `tdpservice/parsers/ssp/`, `tdpservice/parsers/factory.py`, and legacy parser classes.
    - Remove the `parse` Celery task from `parser_task.py`.
 3. **Keep `ParsingService` Intact**:
-   - `ParsingService.schedule()` will route directly to `queue_go_parse`.
+   - `parser_task.queue_parse()` will route directly to `queue_go_parse`.
    - `ParsingService.for_post_parse()` and `post_parse()` will continue finalizing all submissions, generating error reports, transitioning states, and notifying data analysts.
    - **Zero rework is needed for Django models, state machines, audit trails, or notifications.**
