@@ -65,7 +65,7 @@ if ! jq -e --arg service "tdp-keycloak-${CF_SPACE#tanf-}" '
     | select(.instance_name == $service) | .credentials][0] // {}) as $credentials
   | (if $credentials | has("tdp_admin_client_secret")
      then $credentials.tdp_admin_client_secret
-     else .environment_variables.KEYCLOAK_TDP_ADMIN_CLIENT_SECRET end)
+     else .environment_variables.KC_TDP_ADMIN_CLIENT_SECRET end)
   | type == "string" and length > 0
 ' <<< "$BACKEND_CONFIG" >/dev/null; then
   echo "Configure Django KEYCLOAK_TDP_ADMIN_CLIENT_SECRET or the bound Keycloak service credential before deploying admin. Restart Django after configuring it." >&2
