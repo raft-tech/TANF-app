@@ -124,7 +124,13 @@ class PipelineRunLauncher:
         return cls(pipeline_run=pipeline_run, definition=definition)
 
     def launch(self):
-        """Queue the pipeline-owned Canvas for a pipeline run."""
+        """Queue the pipeline-owned Canvas for a pipeline run.
+
+        Error callbacks are fail-fast: the first task failure triggers
+        ``finalize_pipeline_run`` immediately, even if parallel sibling tasks
+        are still ``PENDING`` or ``RUNNING``. Already-running siblings finish
+        independently without re-running completion nodes.
+        """
         if self.pipeline_run.status == ETLPipelineRun.Status.PENDING:
             self.pipeline_run.status = ETLPipelineRun.Status.RUNNING
             self.pipeline_run.started_at = timezone.now()
