@@ -198,28 +198,16 @@ class ParsingService:
             data_file=data_file or self.data_file,
         )
 
-    def _start_parse_lifecycle(self, data_file: Any, is_shadow: bool) -> None:
+    def _start_parse_lifecycle(self, data_file: Any) -> None:
         """Initialize parse owner, metadata, and initial state transition."""
-        if not is_shadow:
-            self.file_meta, self.parse_token = _resolve_parse_owner(
-                data_file,
-                self.reparse_id,
-                self.parse_token,
-            )
-            begin_parse(
-                data_file, self.parse_token, self.file_meta, event_id=self.event_id
-            )
-        else:
-            self.file_meta, self.parse_token = None, None
-            if data_file.state != SubmissionState.PARSE_STARTED:
-                record_shadow_parse_state(
-                    data_file,
-                    SubmissionState.PARSE_STARTED,
-                    note="Shadow parsing started",
-                    event_id=self.event_id,
-                    reparse_meta_id=self.reparse_id,
-                    source="python_parser",
-                )
+        self.file_meta, self.parse_token = _resolve_parse_owner(
+            data_file,
+            self.reparse_id,
+            self.parse_token,
+        )
+        begin_parse(
+            data_file, self.parse_token, self.file_meta, event_id=self.event_id
+        )
 
     def _validate_python_parse_target(self) -> None:
         """Ensure Python parsing is only used for production DataFiles."""
@@ -670,7 +658,6 @@ class ParsingService:
             self.validate_preconditions()
 
             models = _parser_models_for_instance(data_file)
-            is_shadow = _uses_shadow_table(data_file)
             filename = getattr(
                 data_file,
                 "filename",
@@ -682,7 +669,7 @@ class ParsingService:
                 f"\n\n\n __ Starting to {'re-' if self.reparse_id else ''}parse datafile {filename}__ \n\n\n"
             )
 
-            self._start_parse_lifecycle(data_file, is_shadow)
+            self._start_parse_lifecycle(data_file)
 
             with _parse_write_scope(data_file, self.parse_token):
                 self.dfs = models.summary_model.objects.create(
@@ -725,19 +712,18 @@ class ParsingService:
                 extra_metadata=execution_meta,
             )
 
-            if not is_shadow:
-                try:
-                    _notify_data_analysts(
-                        data_file, self.dfs, self.file_meta, self.reparse_id
-                    )
-                except Exception:
-                    logger.exception(
-                        "Failed to notify data analysts after successful parse.",
-                        extra={
-                            "data_file_id": self.data_file_id,
-                            "reparse_id": self.reparse_id,
-                        },
-                    )
+            try:
+                _notify_data_analysts(
+                    data_file, self.dfs, self.file_meta, self.reparse_id
+                )
+            except Exception:
+                logger.exception(
+                    "Failed to notify data analysts after successful parse.",
+                    extra={
+                        "data_file_id": self.data_file_id,
+                        "reparse_id": self.reparse_id,
+                    },
+                )
 
             reparse_success = True
             return ParseResult(
