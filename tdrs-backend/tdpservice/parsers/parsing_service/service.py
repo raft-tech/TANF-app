@@ -293,27 +293,20 @@ class ParsingService:
                 record_model_resolver=parser_models.record_model_resolver,
                 roll_log=False,
             )
-            target_state = (
-                SubmissionState.PARSE_COMPLETED
-                if dfs.status == DataFileSummary.Status.ACCEPTED
-                else SubmissionState.PARSED_WITH_ERRORS
-            )
             execution_meta = _get_execution_metadata(
                 dfs,
                 duration_ms=0,
                 parser_class="GoParser",
                 data_file=data_file,
             )
-            execution_meta["parse_summary_status"] = dfs.status
-            execution_meta["section"] = _section_name(data_file)
-            execution_meta["program_type"] = _program_code(data_file)
-            execution_meta["reparse_id"] = self.reparse_id or None
-            record_shadow_parse_state(
+            _transition_parse_outcome(
                 data_file,
-                target_state,
-                note="Go shadow parsing completed",
-                log_fields=execution_meta,
-                **audit_context,
+                dfs,
+                reparse_id=self.reparse_id or None,
+                event_id=self.event_id,
+                extra_metadata=execution_meta,
+                actor="go_parser",
+                task_name=task_name,
             )
             return
 
