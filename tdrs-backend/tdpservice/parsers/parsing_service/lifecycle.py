@@ -164,17 +164,14 @@ def _transition_parse_outcome(
             if dfs.status == DataFileSummary.Status.ACCEPTED
             else SubmissionState.PARSED_WITH_ERRORS
         )
-        is_go = actor == "go_parser" or (
-            extra_metadata and extra_metadata.get("parser_class") == "GoParser"
-        )
         record_shadow_parse_state(
             data_file,
             target_state,
-            note="Go shadow parsing completed" if is_go else "Shadow parsing completed",
+            note="Go shadow parsing completed",
             log_fields=parse_context,
             event_id=event_id,
             reparse_meta_id=reparse_id,
-            source="go_parser" if is_go else actor,
+            source="go_parser",
             task_name=task_name,
         )
         return
