@@ -239,7 +239,7 @@ services:
     command: -config.file=/loki/loki.yml
 
   celery-exporter:
-    restart: always
+    restart: always # change to "no" for test
     image: danihodovic/celery-exporter:0.11.1
     ports:
       - 9808:9808
@@ -247,6 +247,19 @@ services:
       - CE_BROKER_URL=redis://redis-server:6379/0
     depends_on:
       - web
+    entrypoint: ["/bin/bash"]
+    volumes:
+      - ./scripts/supervise_celery_exporter.sh:/supervise.sh:ro
+    command:
+      - -c
+      - |
+        mkdir -p /tmp/exporter-test
+        cd /tmp/exporter-test
+        printf '%s\n' \
+          '#!/bin/sh' \
+          'exec python /app/cli.py "$$@"' > celery-exporter
+        chmod +x celery-exporter
+        exec bash /supervise.sh redis://redis-server:6379/0
 
   postgres-exporter:
     restart: always
