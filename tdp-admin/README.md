@@ -273,12 +273,11 @@ Before the first deployment, configure the existing Django/Keycloak environment:
    `*.tanfdata.acf.hhs.gov` and `tdp-admin-test.app.cloud.gov`;
    staging/production host allowlists must include the selected admin hostname
    before enabling their deployments.
-4. Configure Django's `KEYCLOAK_TDP_ADMIN_*` settings or bound Keycloak service.
-   In particular, `KEYCLOAK_TDP_ADMIN_CLIENT_SECRET` must match the existing
-   `KC_TDP_ADMIN_CLIENT_SECRET` on Keycloak. A bound `tdp-keycloak-<environment>`
-   service's `tdp_admin_client_secret` takes precedence over the environment
-   variable. The deployment script rejects a missing secret; it does not verify
-   that Keycloak accepts it. Persist this secret in the backend CI configuration
+4. Configure Django's `KC_TDP_ADMIN_*` settings or bind the Keycloak service.
+   Set `KC_TDP_ADMIN_CLIENT_SECRET` to the matching value on Keycloak. The bound
+   `tdp-keycloak-<environment>` service's `tdp_admin_client_secret` takes
+   precedence over the environment variable. The deployment script checks that
+   a secret is configured. Persist this secret in the backend CI configuration
    as well, since `deploy-backend.sh` unsets absent settings. A missing or
    mismatched secret causes `unauthorized_client` during the OIDC callback,
    even when the login redirect and health checks succeed.

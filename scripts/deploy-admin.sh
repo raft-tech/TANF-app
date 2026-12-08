@@ -68,7 +68,7 @@ if ! jq -e --arg service "tdp-keycloak-${CF_SPACE#tanf-}" '
      else .environment_variables.KC_TDP_ADMIN_CLIENT_SECRET end)
   | type == "string" and length > 0
 ' <<< "$BACKEND_CONFIG" >/dev/null; then
-  echo "Configure Django KEYCLOAK_TDP_ADMIN_CLIENT_SECRET or the bound Keycloak service credential before deploying admin. Restart Django after configuring it." >&2
+  echo "Configure Django KC_TDP_ADMIN_CLIENT_SECRET or the bound Keycloak service credential before deploying admin. Restart Django after configuring it." >&2
   exit 1
 fi
 unset BACKEND_CONFIG BACKEND_ENV BACKEND_TOKEN

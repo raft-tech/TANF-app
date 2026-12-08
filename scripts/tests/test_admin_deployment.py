@@ -57,7 +57,7 @@ elif args[0] == "curl":
             "ADMIN_SESSION_COOKIE_NAME": os.environ.get(
                 "BACKEND_COOKIE", "admin_sessionid"
             ),
-            "KEYCLOAK_TDP_ADMIN_CLIENT_SECRET": os.environ.get(
+            "KC_TDP_ADMIN_CLIENT_SECRET": os.environ.get(
                 "BACKEND_OIDC_SECRET", "test-only-keycloak-secret"
             ),
         }, "system_env_json": {"VCAP_SERVICES": {"user-provided": [
@@ -228,7 +228,7 @@ print(json.dumps({
         )
         result = self.deploy()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("KEYCLOAK_TDP_ADMIN_CLIENT_SECRET", result.stderr)
+        self.assertIn("KC_TDP_ADMIN_CLIENT_SECRET", result.stderr)
         self.assert_no_changes()
 
     def test_failed_staging_does_not_publish_routes(self) -> None:
