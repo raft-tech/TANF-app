@@ -40,7 +40,7 @@ if [[ $1 == "cloud" ]]; then
         echo "ERROR: Failed to download celery-exporter"
     else
         chmod +x ./celery-exporter
-        ./celery-exporter --broker-url="$REDIS_URI" --port 9808 &
+        ./celery-exporter --broker-url="$REDIS_URI" --port 9808 --retry-interval=5 &
         echo "Celery Exporter started (PID: $!)"
     fi
 fi
