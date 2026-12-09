@@ -1,4 +1,7 @@
 """Core Admin class tests."""
+
+import json
+
 from django.contrib.admin.models import ADDITION, LogEntry
 from django.contrib.admin.sites import AdminSite
 from django.contrib.contenttypes.models import ContentType
@@ -219,6 +222,36 @@ class TestFeatureFlagAdmin(TestCase):
         self.assertTrue(
             FeatureFlag.objects.filter(feature_name="datafiles_pia_submission").exists()
         )
+
+    def test_schedule_fiscal_year_close_via_admin(self):
+        """An administrator can save a local cutoff in the flag's configuration."""
+        client = Client()
+        client.login(username="superadmin", password="superpassword")
+        config = {
+            "activeYears": [2025, 2026],
+            "scheduledRemovals": [
+                {
+                    "configKey": "activeYears",
+                    "values": [2025],
+                    "localDateTime": "2026-12-01T00:00",
+                    "timeZone": "America/Chicago",
+                }
+            ],
+        }
+        response = client.post(
+            reverse("admin:core_featureflag_add"),
+            {
+                "feature_name": "fra_submission_years",
+                "type": FeatureFlag.Type.ON_OFF,
+                "enabled": True,
+                "config": json.dumps(config),
+            },
+        )
+
+        assert response.status_code == 302
+        flag = FeatureFlag.objects.get(feature_name="fra_submission_years")
+        assert flag.config == config
+        assert flag.history.first().config == config
 
     def test_rollout_percentage_is_required_in_admin(self):
         """Test the admin form requires a percentage for rollout flags."""

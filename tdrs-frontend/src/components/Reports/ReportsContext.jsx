@@ -22,8 +22,8 @@ import { usePollingTimer } from '../../hooks/usePollingTimer'
 import { getCurrentFiscalYear, quarters } from './utils'
 import {
   FRA_SUBMISSION_YEARS_FEATURE_FLAG,
+  getFeatureYearAvailability,
   getFlagOrDefault,
-  isFeatureActiveForYear,
   selectFeatureFlags,
 } from '../../selectors/featureFlags'
 
@@ -176,11 +176,30 @@ export const ReportsProvider = ({ isFra = false, children }) => {
     validatedParams.type
   )
   const [sttInputValue, setSttInputValue] = useState(validatedParams.stt)
-  const isFraSubmissionYearActive = isFeatureActiveForYear(
-    FRA_SUBMISSION_YEARS_FEATURE_FLAG,
-    yearInputValue,
-    featureFlags
-  )
+  const { isActive: isFraSubmissionYearActive, cutoff } =
+    getFeatureYearAvailability(
+      FRA_SUBMISSION_YEARS_FEATURE_FLAG,
+      yearInputValue,
+      featureFlags
+    )
+  const [, refreshCutoff] = useState(0)
+  useEffect(() => {
+    if (!isFra || !isFraSubmissionYearActive || cutoff === null) return
+
+    let timer
+    const checkCutoff = () => {
+      const remaining = cutoff - Date.now()
+      if (remaining <= 0) {
+        refreshCutoff((tick) => tick + 1)
+      } else {
+        // Browsers cap a single timeout at a signed 32-bit integer.
+        timer = window.setTimeout(checkCutoff, Math.min(remaining, 2 ** 31 - 1))
+      }
+    }
+
+    checkCutoff()
+    return () => window.clearTimeout(timer)
+  }, [isFra, isFraSubmissionYearActive, cutoff])
 
   const {
     canSelectStt,
@@ -381,7 +400,7 @@ export const ReportsProvider = ({ isFra = false, children }) => {
   // FRA-specific derived state
   const fraHasUploadedFile = !!fraSelectedFile && !fraSelectedFile.id
   const hasUnsubmittedFile = isFra
-    ? fraHasUploadedFile
+    ? isFraSubmissionYearActive && fraHasUploadedFile
     : uploadedFiles.length > 0
 
   const { startPolling, isPolling, stopAllTimers } = usePollingTimer()
