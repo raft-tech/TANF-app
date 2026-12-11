@@ -50,6 +50,64 @@ def evidence() -> tuple:
     return report, image, filesystem
 
 
+def write_filesystem(archive: Path, filesystem: dict) -> None:
+    """Export synthetic filesystem metadata without dereferencing any links."""
+    with tarfile.open(archive, "w") as target:
+        for name, (owner, mode) in filesystem["directories"].items():
+            member = tarfile.TarInfo(name)
+            member.type = tarfile.DIRTYPE
+            member.uid = owner
+            member.mode = mode
+            target.addfile(member)
+        for name, (destination, owner) in filesystem.get("symlinks", {}).items():
+            member = tarfile.TarInfo(name)
+            member.type = tarfile.SYMTYPE
+            member.linkname = destination
+            member.uid = owner
+            target.addfile(member)
+        for name, content in filesystem["contents"].items():
+            member = tarfile.TarInfo(name)
+            member.size = len(content)
+            member.mode = 0o755
+            target.addfile(member, io.BytesIO(content))
+
+
+@pytest.mark.parametrize("unsafe", [
+    None, "destination", "link-owner", "opt", "usr", "usr/share", "usr/share/keycloak",
+    "usr/share/keycloak/data/import", "nested-link", "changed-script",
+])
+def test_linked_keycloak_layout_requires_trusted_target_and_scripts(
+    evidence: tuple, tmp_path: Path, unsafe: str | None,
+) -> None:
+    """Accept only the reviewed DHI link, with protected ancestors and byte-matched scripts."""
+    report, image, filesystem = evidence
+    for group in ("directories", "contents"):
+        filesystem[group] = {
+            name.replace("opt/keycloak", "usr/share/keycloak", 1): value
+            for name, value in filesystem[group].items()
+        }
+    filesystem["directories"].update({"usr": (0, 0o755), "usr/share": (0, 0o755)})
+    filesystem["symlinks"] = {"opt/keycloak": ("/usr/share/keycloak", 0)}
+    if unsafe == "destination":
+        filesystem["symlinks"]["opt/keycloak"] = ("/tmp/keycloak", 0)
+    elif unsafe == "link-owner":
+        filesystem["symlinks"]["opt/keycloak"] = ("/usr/share/keycloak", 1000)
+    elif unsafe == "nested-link":
+        del filesystem["directories"]["usr/share/keycloak/data"]
+        filesystem["symlinks"]["usr/share/keycloak/data"] = ("/tmp/data", 0)
+    elif unsafe == "changed-script":
+        filesystem["contents"]["usr/share/keycloak/entrypoint.sh"] = b"exit 0"
+    elif unsafe:
+        filesystem["directories"][unsafe] = (65532, 0o777)
+    archive = tmp_path / "rootfs.tar"
+    write_filesystem(archive, filesystem)
+    result = POLICY.assess(report, image, POLICY.inspect_filesystem(archive), SOURCE)
+    assert result["passed"] == (unsafe is None)
+    assert result["composition_matches"] == (unsafe is None)
+    assert result["raw_counts"] == {"HIGH": 3}
+    assert len(result["vex"]["statements"]) == (3 if unsafe is None else 0)
+
+
 def test_exact_reviewed_findings_have_visible_dispositions(evidence: tuple) -> None:
     """Retain raw counts and attach package/image-scoped reasons for all decisions."""
     report, image, filesystem = evidence
@@ -141,18 +199,7 @@ def test_cli_retains_raw_report_and_emits_auditable_outputs(
     raw = json.dumps(report)
     (tmp_path / "scan.json").write_text(raw)
     (tmp_path / "image.json").write_text(json.dumps([image]))
-    with tarfile.open(tmp_path / "rootfs.tar", "w") as target:
-        for name, (owner, mode) in filesystem["directories"].items():
-            member = tarfile.TarInfo(name)
-            member.type = tarfile.DIRTYPE
-            member.uid = owner
-            member.mode = mode
-            target.addfile(member)
-        for name, content in filesystem["contents"].items():
-            member = tarfile.TarInfo(name)
-            member.size = len(content)
-            member.mode = 0o755
-            target.addfile(member, io.BytesIO(content))
+    write_filesystem(tmp_path / "rootfs.tar", filesystem)
     completed = subprocess.run(
         [sys.executable, str(SOURCE / "test/assess_scan.py"), str(tmp_path)],
         capture_output=True, timeout=10, check=False,

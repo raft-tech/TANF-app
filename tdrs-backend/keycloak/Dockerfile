@@ -45,7 +45,7 @@ COPY --from=config-cli-build /artifacts/keycloak-config-cli.jar /opt/keycloak/ke
 COPY --from=config-cli-build /artifacts/config-cli.sha256 /artifacts/config-cli-pom.xml /usr/share/keycloak-image/
 RUN mkdir -p /opt/keycloak/data/import /var/log/nginx \
     /tmp/nginx_client_body /tmp/nginx_proxy /tmp/nginx_fastcgi /tmp/nginx_uwsgi /tmp/nginx_scgi && \
-    chown -R 65532:65532 /opt/keycloak /var/log/nginx /tmp/nginx_*
+    chown -R 65532:65532 /opt/keycloak/ /var/log/nginx /tmp/nginx_*
 USER 65532:65532
 
 COPY realm-configs/ /opt/keycloak/realm-configs/

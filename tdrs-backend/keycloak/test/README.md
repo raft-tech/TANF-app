@@ -107,7 +107,33 @@ Review coverage in each report: unmanaged baseline binaries may not be
 identified by package scanning, so baseline counts are not exhaustive.
 No release acceptance can be inferred from DHI branding or a successful build.
 
-## Latest applicability-enforced candidates — 2026-11-03
+## Latest applicability-enforced candidates — 2026-12-11
+
+Keycloak **26.8.2**, Temurin **21.0.13.1+2-LTS**, nginx **1.30.6**, jq **1.8.2**,
+and config-cli **6.5.1-tdp-security.1** build and pass offline checks on both
+platforms. Both security gates pass with **0 unresolved Critical / 0 unresolved
+High**. Raw reports retain **0 Critical / 3 High / 31 Medium / 29 Low / 3 Unknown**;
+the same three exact CVE/package/version applicability rules apply, unchanged.
+
+| Platform | Local immutable image ID (SHA256) | Build evidence | Scan/assessment/VEX evidence |
+| --- | --- | --- | --- |
+| arm64 | `5eab641f84fde93b5a48c4704d6281cac8492ac8e5c86c0d8847bd51f2d3a55f` | `results/build-20261211T173010Z-99965` | `results/scan-20261211T173445Z-2146` |
+| amd64 (emulated) | `e8eab38012dbb13aad7e4bb0d5393fb14204ea9b9e63c49f09cb9dc18ec7598f` | `results/build-20261211T173011Z-99977` | `results/scan-20261211T173454Z-2250` |
+
+The new base symlinks `/opt/keycloak` to `/usr/share/keycloak`. Image assembly
+uses a trailing slash so recursive ownership reaches that target. The assessment
+recognizes only this exact symlink with a trusted owner, validates its target and
+ancestors as protected directories, and still byte-matches the startup scripts.
+The regression test failed before the checker fix; afterward, **60 focused Python
+tests passed, 0 failed/skipped in 3.27s** (`results/symlink-tests-after.log`).
+Targeted Flake8 and Keycloak shell lint/syntax checks pass.
+
+These are local-only candidates, not release acceptance. Manual startup/import,
+login/logout, and restart verification for **26.8.2** remain pending. No automated
+container smoke suite was added; no running services were replaced, and nothing
+was published or deployed.
+
+## Historical applicability-enforced candidates — 2026-11-03
 
 Both local builds/offline checks pass; both security gates pass with **0 unresolved
 Critical / 0 unresolved High**. Raw counts remain **0 Critical / 3 High / 44 Medium

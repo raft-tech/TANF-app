@@ -45,11 +45,13 @@ def inspect_filesystem(archive: Path) -> dict[str, Any]:
     privileged = []
     contents = {}
     directories = {}
+    symlinks = {}
     paths = {
         "etc/os-release", "usr/lib/os-release", "var/lib/dpkg/status",
         "opt/keycloak/entrypoint.sh", "opt/keycloak/check-runtime-security.sh",
         "opt/keycloak/select-realm-config.sh", "opt/keycloak/normalize-login-gov-key.sh",
     }
+    paths |= {name.replace("opt/keycloak/", "usr/share/keycloak/", 1) for name in paths}
     with tarfile.open(archive) as source:
         for member in source:
             name = str(PurePosixPath(member.name.removeprefix("./")))
@@ -58,6 +60,8 @@ def inspect_filesystem(archive: Path) -> dict[str, Any]:
             names.add(PurePosixPath(name).name)
             if member.isdir():
                 directories[name] = (member.uid, member.mode)
+            if member.issym():
+                symlinks[name] = (member.linkname, member.uid)
             if (not member.isdir() and member.mode & 0o6000) or any(
                 "security.capability" in key for key in member.pax_headers
             ):
@@ -66,7 +70,8 @@ def inspect_filesystem(archive: Path) -> dict[str, Any]:
                 if member.size > 2_000_000:
                     raise ValueError("Unexpectedly large security evidence file")
                 contents[name] = source.extractfile(member).read()
-    return {"names": names, "privileged": privileged, "contents": contents, "directories": directories}
+    return {"names": names, "privileged": privileged, "contents": contents,
+            "directories": directories, "symlinks": symlinks}
 
 
 def assess(report: dict, image: dict, filesystem: dict, source_directory: Path) -> dict:
@@ -85,6 +90,17 @@ def assess(report: dict, image: dict, filesystem: dict, source_directory: Path) 
         if fields.get("Status") == "install ok installed":
             packages[fields.get("Package")] = fields.get("Version")
     operating_system = report.get("Metadata", {}).get("OS", {})
+    keycloak_directory = "opt/keycloak"
+    protected_directories = ["opt"]
+    # New DHI bases relocate Keycloak. Accept only this exact link, not arbitrary
+    # archive symlinks, and validate the target's ancestors as well as its contents.
+    keycloak_link = filesystem.get("symlinks", {}).get("opt/keycloak")
+    if keycloak_link in {("/usr/share/keycloak", 0), ("/usr/share/keycloak", 65532)}:
+        keycloak_directory = "usr/share/keycloak"
+        protected_directories.extend(("usr", "usr/share"))
+    protected_directories.extend(
+        f"{keycloak_directory}{suffix}" for suffix in ("", "/realm-configs", "/data", "/data/import")
+    )
     composition_matches = (
         image.get("Os") == "linux"
         and image.get("Architecture") in {"amd64", "arm64"}
@@ -97,8 +113,7 @@ def assess(report: dict, image: dict, filesystem: dict, source_directory: Path) 
             name in filesystem["directories"]
             and filesystem["directories"][name][0] in {0, 65532}
             and not filesystem["directories"][name][1] & 0o022
-            for name in ("opt", "opt/keycloak", "opt/keycloak/realm-configs",
-                         "opt/keycloak/data", "opt/keycloak/data/import")
+            for name in protected_directories
         )
     )
     # Match the entire reviewed startup/guard scripts, not a marker an unrelated
@@ -106,10 +121,10 @@ def assess(report: dict, image: dict, filesystem: dict, source_directory: Path) 
     entrypoint = (source_directory / "entrypoint.sh").read_bytes()
     guard = (source_directory / "check-runtime-security.sh").read_bytes()
     composition_matches = composition_matches and (
-        contents.get("opt/keycloak/entrypoint.sh") == entrypoint
-        and contents.get("opt/keycloak/check-runtime-security.sh") == guard
+        contents.get(f"{keycloak_directory}/entrypoint.sh") == entrypoint
+        and contents.get(f"{keycloak_directory}/check-runtime-security.sh") == guard
         and all(
-            contents.get(f"opt/keycloak/{name}") == (source_directory / name).read_bytes()
+            contents.get(f"{keycloak_directory}/{name}") == (source_directory / name).read_bytes()
             for name in ("select-realm-config.sh", "normalize-login-gov-key.sh")
         )
         and entrypoint.startswith(
