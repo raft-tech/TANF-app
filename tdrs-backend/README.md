@@ -160,6 +160,8 @@ This will spin up a local instance of the backend service and execute a penetrat
 
 ### Compare Python And Go Parser Outputs
 
+See the [local paired-parser testing and review guide](../docs/Technical-Documentation/tech-memos/go-parser/parser-output-parity.md) for preparation, live verification, and discrepancy interpretation.
+
 Run the read-only parity command on demand for **non-audit TANF Section 1** submissions. It compares existing Python production results with Go shadow results; it never uploads, parses, reparses, repairs data, or generates stored parser-error reports. Start with approved synthetic/local data and a running, migrated backend.
 
 From the repository root, select submissions by their upload dates:

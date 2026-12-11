@@ -14,8 +14,12 @@ from tdpservice.data_files.models import (
     DataFile,
     LegacyFileTransfer,
     ReparseFileMeta,
+    ShadowDataFile,
 )
-from tdpservice.parsers.models import DataFileSummary, ParserError
+from tdpservice.parsers.models import (
+    DataFileSummary, ParserError, ShadowDataFileSummary, ShadowParserError,
+)
+from tdpservice.search_indexes.models.shadow import ShadowTANF_T1, ShadowTANF_T2, ShadowTANF_T3
 from tdpservice.search_indexes.models.program_audit import (
     ProgramAudit_T1,
     ProgramAudit_T2,
@@ -52,6 +56,10 @@ def _delete_datafiles_outside_transaction(datafile_ids: Iterable[int]) -> None:
         return
 
     delete_specs = [
+        (ShadowParserError._meta.db_table, "file_id"),
+        (ShadowDataFileSummary._meta.db_table, "datafile_id"),
+        *((model._meta.db_table, "datafile_id") for model in (ShadowTANF_T1, ShadowTANF_T2, ShadowTANF_T3)),
+        (ShadowDataFile._meta.db_table, "id"),
         (DataFileSummary._meta.db_table, "datafile_id"),
         (ParserError._meta.db_table, "file_id"),
         (ReparseFileMeta._meta.db_table, "data_file_id"),
@@ -148,7 +156,9 @@ def go_parser_datafile_cleanup(request):
         post_save.disconnect(register_created_user, sender=User)
         post_save.disconnect(register_created_stt, sender=STT)
         post_save.disconnect(register_created_region, sender=Region)
-        _delete_datafiles_outside_transaction(datafile_ids)
-        _delete_models(User, user_ids)
-        _delete_models(STT, stt_ids)
-        _delete_models(Region, region_ids)
+        # The isolated task stops workers before dropping its database on failure.
+        if not getattr(request.node, "parser_workers_unsettled", False):
+            _delete_datafiles_outside_transaction(datafile_ids)
+            _delete_models(User, user_ids)
+            _delete_models(STT, stt_ids)
+            _delete_models(Region, region_ids)
