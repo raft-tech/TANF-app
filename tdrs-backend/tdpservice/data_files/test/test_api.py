@@ -213,14 +213,14 @@ class DataFileAPITestBase:
     @pytest.fixture
     def api_client(self, api_client, user):
         """Provide an API client that is logged in with the default fixture user."""
-        api_client.login(username=user.username, password="test_password")
+        api_client.force_login(user)
         return api_client
 
     @staticmethod
     def login_as(request_user):
         """Provide an API client that is logged in with a provided user."""
         client = APIClient()
-        client.login(username=request_user.username, password="test_password")
+        client.force_login(request_user)
         return client
 
     @staticmethod
@@ -1357,7 +1357,7 @@ def test_list_data_file_years(api_client, data_analyst):
     DataFile.create_new_version(data_files[1])
     DataFile.create_new_version(data_files[2])
 
-    api_client.login(username=user.username, password="test_password")
+    api_client.force_login(user)
 
     response = api_client.get("/v1/data_files/years")
 
@@ -1376,7 +1376,7 @@ def test_list_ofa_admin_data_file_years(api_client, ofa_admin, stt):
     DataFile.create_new_version(data_files[1])
     DataFile.create_new_version(data_files[2])
 
-    api_client.login(username=user.username, password="test_password")
+    api_client.force_login(user)
 
     response = api_client.get(f"/v1/data_files/years/{stt.id}")
 
@@ -1395,7 +1395,7 @@ def test_list_ofa_admin_data_file_years_positional_stt(api_client, ofa_admin, st
     DataFile.create_new_version(data2)
     DataFile.create_new_version(data3)
 
-    api_client.login(username=user.username, password="test_password")
+    api_client.force_login(user)
 
     response = api_client.get("/v1/data_files/years")
 
@@ -1417,7 +1417,7 @@ def test_list_ofa_admin_data_file_years_no_self_stt(
     DataFile.create_new_version(data2)
     DataFile.create_new_version(data3)
 
-    api_client.login(username=user.username, password="test_password")
+    api_client.force_login(user)
 
     response = api_client.get(f"/v1/data_files/years/{stt.id}")
 
@@ -1586,7 +1586,7 @@ class TestDataFileQuerysetFiltering:
                 state=SubmissionState.VIRUS_SCAN_FAILED
             )
 
-        api_client.login(username=ofa_system_admin.username, password="test_password")
+        api_client.force_login(ofa_system_admin)
         response = api_client.get(
             self.root_url,
             {
@@ -1667,7 +1667,7 @@ class TestDataFileQuerysetFiltering:
         stt, tribe_stt, ofa_system_admin, non_pia_files, pia_files = filter_test_data
 
         # check the endpoint filtering
-        api_client.login(username=ofa_system_admin.username, password="test_password")
+        api_client.force_login(ofa_system_admin)
         location = self.get_location(program_type, stt, tribe_stt)
         section_options = self.get_section_options(program_type)
 

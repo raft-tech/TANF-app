@@ -23,7 +23,7 @@ from tdpservice.data_files.models import DataFile
 def test_write_logs(api_client, ofa_admin):
     """Test endpoint consumption of arbitrary JSON to be logged."""
     user = ofa_admin
-    api_client.login(username=user.username, password="test_password")
+    api_client.force_login(user)
     data = {
         "original_filename": "data_file.txt",
         "quarter": "Q1",
@@ -44,7 +44,7 @@ def test_write_logs(api_client, ofa_admin):
 def test_log_output(api_client, ofa_admin, caplog):
     """Test endpoint's writing of logs to the output."""
     user = ofa_admin
-    api_client.login(username=user.username, password="test_password")
+    api_client.force_login(user)
     data = {
         "original_filename": "data_file.txt",
         "quarter": "Q1",
@@ -65,9 +65,7 @@ def test_log_output(api_client, ofa_admin, caplog):
 @pytest.mark.django_db
 def test_log_entry_creation(api_client, data_file_instance):
     """Test endpoint's creation of LogEntry objects."""
-    api_client.login(
-        username=data_file_instance.user.username, password="test_password"
-    )
+    api_client.force_login(data_file_instance.user)
     data = {
         "original_filename": data_file_instance.original_filename,
         "quarter": data_file_instance.quarter,
@@ -110,7 +108,7 @@ class TestFeatureFlagViewset(TestCase):
         cache.clear()
 
         user = UserFactory.create()
-        self.api_client.login(username=user.username, password="test_password")
+        self.api_client.force_login(user)
 
     def test_existing_list_cache_avoids_lookup(self):
         """Test that no lookup is performed if flags exist in the cache."""
