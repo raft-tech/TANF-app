@@ -14,15 +14,56 @@ This script will generate a complete config for building, testing, and deploying
 ### Directory structure
 
 #### build-and-test
-Contains workflows, jobs, and commands for building and testing the application. For all development side builds, these are now triggered by GitHub Actions that serve as a filter so only the code that's changed is tested. See [build-all](../.github/workflows/build-all.yml), [build-backend](../.github/workflows/build-backend.yml), and [build-frontend](../.github/workflows/build-frontend.yml)
+Contains workflows, jobs, and commands for building and testing the application (`secrets-check`, `test-backend`, `test-frontend`, `test-go-parser`, `test-e2e`). For development builds, these are triggered by GitHub Actions: see [build-all](../.github/workflows/build-all.yml) and [build-pr](../.github/workflows/build-pr.yml).
 
-#### infrastructure
-Contains workflows, jobs, and commands for setting up the infrastructure on Cloud gov. For all development side builds, this is now triggered by GitHub Actions that serve as a filter so only runs when infrastructure code is changed. See [deploy-infrastructure](../.github/workflows/deploy-infrastructure.yml)
+#### admin-deployment
+The standalone admin app uses the separate `admin-deployment` workflow. Add the
+`Deploy admin-raft` GitHub PR label to trigger it for Raft dev (`test`). GitHub
+only calls the CircleCI API; CircleCI runs `secrets-check`, `test-admin`, and then
+`deploy-admin-application`, using the existing `CF_USERNAME_DEV`,
+`CF_PASSWORD_DEV`, and `CF_ORG` variables. The admin deployment is serialized per
+target environment and does not run the full application deployment workflow.
+Admin checks also run in the full build-and-test workflows.
+See [admin deployment instructions](../tdp-admin/README.md#deploy-with-circleci)
+for prerequisites and rollback.
 
 #### deployment
-Contains workflows, jobs, and commands for deploying the application on Cloud gov. Note: merges to develop now automatically trigger a develop deploy using [deploy-develop-on-merge](../.github/workflows/deploy-develop-on-merge.yml) and deploys to dev environments happen when a label is created on the PR using [deploy-on-label](../.github/workflows/deploy-on-label.yml)
+Contains workflows, jobs, and commands for deploying the application on Cloud.gov. Note: merges to `develop` automatically trigger a `develop` deploy via CircleCI branch filters, and PR deploys to dev environments are triggered by labels via [deploy-on-label](../.github/workflows/deploy-on-label.yml).
 
 Application deployments use a fan-out/fan-in workflow. Infrastructure and database configuration complete first, then the Django backend, Python Celery worker, and Go parser worker deploy as independent jobs. The frontend deploys independently after infrastructure. A final verification job waits for all application jobs before environment-level tests run.
+
+### Keycloak client variables
+
+Before deploying this rename, update **HHS/TANF-app → Project Settings →
+Environment Variables**. The backend and Celery jobs both pass these variables
+through `scripts/deploy-backend.sh`:
+
+| Variable | Value / source |
+|---|---|
+| `KC_TDP_DJANGO_REALM` | `tdp` (set in both deployment jobs) |
+| `KC_TDP_DJANGO_CLIENT_ID` | `tdp-django` (set in both deployment jobs) |
+| `KC_TDP_DJANGO_CLIENT_SECRET` | Existing `tdp-django` secret from the Keycloak app's identically named variable; replaces both `KEYCLOAK_ADMIN_CLIENT_SECRET` and `KEYCLOAK_DJANGO_CLIENT_SECRET` |
+| `KC_TDP_ADMIN_REALM` | `tdp-admin` (set in both deployment jobs) |
+| `KC_TDP_ADMIN_CLIENT_ID` | `tdp-admin` (set in both deployment jobs) |
+| `KC_TDP_ADMIN_CLIENT_SECRET` | Existing `tdp-admin` secret from the Keycloak app's identically named variable; replaces `KEYCLOAK_TDP_ADMIN_CLIENT_SECRET` |
+
+Update `STAGING_KC_TDP_DJANGO_CLIENT_SECRET` and
+`STAGING_KC_TDP_ADMIN_CLIENT_SECRET` with the staging Keycloak app's matching
+secrets. These replace `STAGING_KEYCLOAK_ADMIN_CLIENT_SECRET`,
+`STAGING_KEYCLOAK_DJANGO_CLIENT_SECRET`, and
+`STAGING_KEYCLOAK_TDP_ADMIN_CLIENT_SECRET`. Deployments to `tanf-staging` use
+`STAGING_` overrides when present; both base secret variables must also be set.
+The base secrets must match the target Keycloak app for dev/production; use the
+appropriate CircleCI project's existing environment-specific values.
+
+Do not copy secrets into this repository, logs, screenshots, or release notes.
+If the two old Django secret variables disagree, use the current Keycloak
+`tdp-django` client secret for the consolidated variable. Update any bound
+`tdp-keycloak-<space>` service credentials as described in the
+[upgrade instructions](../tdrs-backend/keycloak/README.md#upgrading-existing-deployments).
+Deploy backend and Celery together, run the
+[testing checklist](../tdrs-backend/keycloak/README.md#testing-checklist), then
+remove the old CircleCI and application variable names after verification.
 
 #### owasp
 Contains workflows, jobs, and commands for running OWASP scans on the application in during the pipeline against Cloud.gov environments.
@@ -49,7 +90,7 @@ Terraform is used to set up infrastruture so we would start in the `infrastructu
 
 What if you want to know how the deployments are triggered?
 
-We know we want the `deployments` directory. To see how a pipeline is started we look at workflow.yml. Then we find the desired workflow.
+We know we want the `deployment` directory. To see how a pipeline is started we look at `workflows.yml`, then find the desired workflow.
 
 `deployment/ -> workflows.yml -> desired workflow`
 
@@ -81,7 +122,7 @@ updated along with the secondary apps running in CF.
 
 ### Frontend/Backend
  - Before updating, make sure the current buildpacks that these apps use are supported by the latest OS. If they aren't you can update the manifest to point them to the correct buildpacks.
- - To update the apps you can either deploy each of the environments (raft, qasp, etc) from CircleCi or you can use the `tdrs-deploy <ENVIRONMENT>` command from `commands.sh`. Assuming the buildpacks are up to date, that is all you need to do.
+ - To update the apps you can deploy each of the environments (`raft`, `qasp`, etc.) from CircleCI (or manually trigger the CircleCI pipeline with `triggered=true`, `run_dev_deployment=true`, and `target_env` set). Assuming the buildpacks are up to date, that is all you need to do.
 
 ### Secondary apps
  - Before you can make the update, you need to ensure you have the CF plugin that allows you to do so. Download the binary for your respective OS [HERE](https://github.com/cloudfoundry/stack-auditor/releases) and follow the installation instructions [HERE](https://docs.cloudfoundry.org/adminguide/stack-auditor.html#install).

@@ -17,6 +17,8 @@ import sentry_sdk
 from celery.schedules import crontab
 from configurations import Configuration
 from corsheaders.defaults import default_headers
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 from sentry_sdk.integrations.django import DjangoIntegration
 from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.types import SamplingContext
@@ -79,6 +81,7 @@ def init_sentry(sentry_dsn, environment: str = "ERROR") -> None:
     sentry_sdk.init(
         dsn=sentry_dsn,
         environment=environment,
+        release=os.getenv("SENTRY_RELEASE") or None,
         # Set traces_sample_rate to 1.0 to capture 100%
         # of transactions for performance monitoring.
         integrations=[
@@ -572,34 +575,26 @@ class Common(Configuration):
 
     KEYCLOAK_SYNC_ENABLED = bool(strtobool(os.getenv("KEYCLOAK_SYNC_ENABLED", "yes")))
     KEYCLOAK_SERVER_URL = os.getenv("KEYCLOAK_SERVER_URL", "http://keycloak:8080")
-    KEYCLOAK_REALM = os.getenv("KEYCLOAK_REALM", "tdp")
-    KEYCLOAK_ADMIN_CLIENT_ID = os.getenv("KEYCLOAK_ADMIN_CLIENT_ID", "tdp-django")
-    KEYCLOAK_ADMIN_CLIENT_SECRET = os.getenv(
-        "KEYCLOAK_ADMIN_CLIENT_SECRET", "tdp-django-local-secret"
+    KC_TDP_DJANGO_REALM = os.getenv("KC_TDP_DJANGO_REALM", "tdp")
+    KC_TDP_DJANGO_CLIENT_ID = os.getenv("KC_TDP_DJANGO_CLIENT_ID", "tdp-django")
+    KC_TDP_DJANGO_CLIENT_SECRET = os.getenv(
+        "KC_TDP_DJANGO_CLIENT_SECRET", "tdp-django-local-secret"
     )
-    KEYCLOAK_DJANGO_CLIENT_ID = os.getenv("KEYCLOAK_DJANGO_CLIENT_ID", "tdp-django")
-    KEYCLOAK_DJANGO_CLIENT_SECRET = os.getenv(
-        "KEYCLOAK_DJANGO_CLIENT_SECRET", "tdp-django-local-secret"
+    KC_TDP_ADMIN_CLIENT_ID = os.getenv("KC_TDP_ADMIN_CLIENT_ID", "tdp-admin")
+    KC_TDP_ADMIN_CLIENT_SECRET = os.getenv(
+        "KC_TDP_ADMIN_CLIENT_SECRET", "tdp-admin-local-secret"
     )
-    KEYCLOAK_TDP_ADMIN_CLIENT_ID = os.getenv(
-        "KEYCLOAK_TDP_ADMIN_CLIENT_ID", "tdp-admin"
-    )
-    KEYCLOAK_TDP_ADMIN_CLIENT_SECRET = os.getenv(
-        "KEYCLOAK_TDP_ADMIN_CLIENT_SECRET", "tdp-admin-local-secret"
-    )
-    KEYCLOAK_TDP_ADMIN_REALM = os.getenv("KEYCLOAK_TDP_ADMIN_REALM", "tdp-admin")
+    KC_TDP_ADMIN_REALM = os.getenv("KC_TDP_ADMIN_REALM", "tdp-admin")
     KEYCLOAK_BEARER_CLIENT_ID = os.getenv("KEYCLOAK_BEARER_CLIENT_ID", "tdp-cli")
-    KEYCLOAK_API_AUDIENCE = os.getenv(
-        "KEYCLOAK_API_AUDIENCE", KEYCLOAK_DJANGO_CLIENT_ID
-    )
+    KEYCLOAK_API_AUDIENCE = os.getenv("KEYCLOAK_API_AUDIENCE", KC_TDP_DJANGO_CLIENT_ID)
     KEYCLOAK_JWKS_CACHE_TTL = int(os.getenv("KEYCLOAK_JWKS_CACHE_TTL", 300))
 
     ####################################
     # mozilla-django-oidc Settings     #
     ####################################
 
-    OIDC_RP_CLIENT_ID = KEYCLOAK_DJANGO_CLIENT_ID
-    OIDC_RP_CLIENT_SECRET = KEYCLOAK_DJANGO_CLIENT_SECRET
+    OIDC_RP_CLIENT_ID = KC_TDP_DJANGO_CLIENT_ID
+    OIDC_RP_CLIENT_SECRET = KC_TDP_DJANGO_CLIENT_SECRET
     OIDC_RP_SIGN_ALGO = "RS256"
     OIDC_RP_SCOPES = "openid email"
     OIDC_USERNAME_ALGO = "tdpservice.users.oidc.keycloak_username_algo"
@@ -610,8 +605,8 @@ class Common(Configuration):
     # In Cloud.gov these are the same (internal route), but locally they differ.
     KEYCLOAK_BROWSER_URL = os.getenv("KEYCLOAK_BROWSER_URL", "http://localhost:8443")
 
-    _KC_REALM_URL = f"{KEYCLOAK_SERVER_URL}/realms/{KEYCLOAK_REALM}"
-    _KC_BROWSER_REALM_URL = f"{KEYCLOAK_BROWSER_URL}/realms/{KEYCLOAK_REALM}"
+    _KC_REALM_URL = f"{KEYCLOAK_SERVER_URL}/realms/{KC_TDP_DJANGO_REALM}"
+    _KC_BROWSER_REALM_URL = f"{KEYCLOAK_BROWSER_URL}/realms/{KC_TDP_DJANGO_REALM}"
     KEYCLOAK_ISSUER = os.getenv("KEYCLOAK_ISSUER", _KC_BROWSER_REALM_URL)
     OIDC_OP_ISSUER = KEYCLOAK_ISSUER
 
@@ -639,31 +634,27 @@ class Common(Configuration):
         f"{_KC_REALM_URL}/protocol/openid-connect/certs",
     )
 
-    _KC_ADMIN_REALM_URL = f"{KEYCLOAK_SERVER_URL}/realms/{KEYCLOAK_TDP_ADMIN_REALM}"
-    _KC_ADMIN_BROWSER_REALM_URL = (
-        f"{KEYCLOAK_BROWSER_URL}/realms/{KEYCLOAK_TDP_ADMIN_REALM}"
-    )
-    KEYCLOAK_TDP_ADMIN_ISSUER = os.getenv(
-        "KEYCLOAK_TDP_ADMIN_ISSUER", _KC_ADMIN_BROWSER_REALM_URL
-    )
-    KEYCLOAK_TDP_ADMIN_AUTHORIZATION_ENDPOINT = os.getenv(
-        "KEYCLOAK_TDP_ADMIN_AUTHORIZATION_ENDPOINT",
+    _KC_ADMIN_REALM_URL = f"{KEYCLOAK_SERVER_URL}/realms/{KC_TDP_ADMIN_REALM}"
+    _KC_ADMIN_BROWSER_REALM_URL = f"{KEYCLOAK_BROWSER_URL}/realms/{KC_TDP_ADMIN_REALM}"
+    KC_TDP_ADMIN_ISSUER = os.getenv("KC_TDP_ADMIN_ISSUER", _KC_ADMIN_BROWSER_REALM_URL)
+    KC_TDP_ADMIN_AUTHORIZATION_ENDPOINT = os.getenv(
+        "KC_TDP_ADMIN_AUTHORIZATION_ENDPOINT",
         f"{_KC_ADMIN_BROWSER_REALM_URL}/protocol/openid-connect/auth",
     )
-    KEYCLOAK_TDP_ADMIN_LOGOUT_ENDPOINT = os.getenv(
-        "KEYCLOAK_TDP_ADMIN_LOGOUT_ENDPOINT",
+    KC_TDP_ADMIN_LOGOUT_ENDPOINT = os.getenv(
+        "KC_TDP_ADMIN_LOGOUT_ENDPOINT",
         f"{_KC_ADMIN_BROWSER_REALM_URL}/protocol/openid-connect/logout",
     )
-    KEYCLOAK_TDP_ADMIN_TOKEN_ENDPOINT = os.getenv(
-        "KEYCLOAK_TDP_ADMIN_TOKEN_ENDPOINT",
+    KC_TDP_ADMIN_TOKEN_ENDPOINT = os.getenv(
+        "KC_TDP_ADMIN_TOKEN_ENDPOINT",
         f"{_KC_ADMIN_REALM_URL}/protocol/openid-connect/token",
     )
-    KEYCLOAK_TDP_ADMIN_USER_ENDPOINT = os.getenv(
-        "KEYCLOAK_TDP_ADMIN_USER_ENDPOINT",
+    KC_TDP_ADMIN_USER_ENDPOINT = os.getenv(
+        "KC_TDP_ADMIN_USER_ENDPOINT",
         f"{_KC_ADMIN_REALM_URL}/protocol/openid-connect/userinfo",
     )
-    KEYCLOAK_TDP_ADMIN_JWKS_ENDPOINT = os.getenv(
-        "KEYCLOAK_TDP_ADMIN_JWKS_ENDPOINT",
+    KC_TDP_ADMIN_JWKS_ENDPOINT = os.getenv(
+        "KC_TDP_ADMIN_JWKS_ENDPOINT",
         f"{_KC_ADMIN_REALM_URL}/protocol/openid-connect/certs",
     )
 
@@ -852,21 +843,30 @@ class Common(Configuration):
     }
 
     DEFAULT_CACHE_TIMEOUT = 300
+    # Bound each cache operation without multiplying waits through retries.
+    REDIS_CACHE_OPTIONS = {
+        "socket_connect_timeout": 1,
+        "socket_timeout": 1,
+        "retry": Retry(NoBackoff(), 0),
+    }
     CACHES = {
         "default": {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
         },
         "stts": {
-            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "BACKEND": "tdpservice.cache.OptionalRedisCache",
             "LOCATION": f"{REDIS_URI}/1",
+            "OPTIONS": REDIS_CACHE_OPTIONS.copy(),
         },
         "feature-flags": {
-            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "BACKEND": "tdpservice.cache.OptionalRedisCache",
             "LOCATION": f"{REDIS_URI}/2",
+            "OPTIONS": REDIS_CACHE_OPTIONS.copy(),
         },
         "throttle": {
             "BACKEND": "django.core.cache.backends.redis.RedisCache",
             "LOCATION": f"{REDIS_URI}/3",
+            "OPTIONS": REDIS_CACHE_OPTIONS.copy(),
         },
     }
 

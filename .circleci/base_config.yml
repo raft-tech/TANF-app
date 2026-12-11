@@ -8,7 +8,7 @@ orbs:
 executors:
   docker-executor:
     docker:
-      - image: cimg/python:3.10.8
+      - image: cimg/python:3.14.10
         user: root
   machine-executor:
     machine:
@@ -42,6 +42,16 @@ parameters:
   run_dev_deployment:
     type: boolean
     default: false
+  run_admin_deployment:
+    type: boolean
+    default: false
+  admin_target_env:
+    type: enum
+    enum: [test, a11y, qasp]
+    default: test
+  admin_revision:
+    type: string
+    default: ''
   run_nightly_owasp_scan:
     type: boolean
     default: false

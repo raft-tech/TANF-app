@@ -33,7 +33,7 @@ describe('ResourceCards', () => {
   it('redirects to TDP Knowledge Center when View Knowledge Center clicked', async () => {
     const store = mockStore(initialState)
 
-    const url = 'http://tdp-project-updates.app.cloud.gov/knowledge-center/'
+    const url = '/help/knowledge-center/'
 
     render(
       <Provider store={store}>
@@ -64,7 +64,7 @@ describe('ResourceCards', () => {
     const store = mockStore(initialState)
 
     const url =
-      'https://acf.gov/sites/default/files/documents/ofa/acf-199209-TANFSSP-data-report-instructions-valid-thru-2026-10.pdf'
+      'https://acf.gov/sites/default/files/documents/ofa/acf-199209-TANFSSP-data-report-instructions-valid-thru-2028-12.pdf'
 
     render(
       <Provider store={store}>

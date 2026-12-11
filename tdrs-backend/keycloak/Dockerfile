@@ -1,7 +1,7 @@
 # Local-only build from the repository root (also supports linux/arm64):
 # task keycloak:build IMAGE_REF=tdp-keycloak:dhi-candidate-amd64 PLATFORM=linux/amd64
 
-FROM dhi.io/keycloak:26.8.1-debian13@sha256:cf5c35691dc4e48a9cbade9d707a8df0cb35f9cfd5a25735ed9d447b0576e017 AS runtime
+FROM dhi.io/keycloak:26.8.2-debian13@sha256:9fc4adb2752e3e39974d484bf10e3a17272e4c8fb1b3a98a5bb4074d0477a5c6 AS runtime
 FROM dhi.io/nginx:1.30.6-debian13@sha256:98cdc3c682c3c11e6ce1629094e2fb8c88e9fa58393c63ec934d0be787273e21 AS nginx-source
 FROM --platform=$BUILDPLATFORM dhi.io/maven:3.10.0-jdk21-debian13-dev@sha256:582eab6325c5112cd73b3649205a9b9c0d0166ec9eaf0449af5d766816cd348e AS config-cli-build
 
@@ -24,7 +24,7 @@ FROM scratch AS config-cli-evidence
 COPY --from=config-cli-build /artifacts/config-cli.sha256 /artifacts/config-cli-pom.xml /
 COPY --from=config-cli-build /artifacts/unit-test-reports /unit-test-reports/
 
-FROM dhi.io/keycloak:26.8.1-debian13-dev@sha256:21affd709f0a1ad250b37f55880d29e51fccf3c025e97aa09f427189018de26d AS assembly
+FROM dhi.io/keycloak:26.8.2-debian13-dev@sha256:49311d47dd17753b71b8b8e7da59351bb2476c1cb2a3b75f5e5e9a451f3482ee AS assembly
 
 USER 0:0
 COPY runtime-packages.lock /runtime-packages.lock

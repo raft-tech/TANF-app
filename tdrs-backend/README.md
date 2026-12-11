@@ -2,6 +2,9 @@
 
 Backend API Service for TDP. Deployed to Cloud.gov at https://tdp-backend.app.cloud.gov/ .
 
+See [Redis cache resilience](../docs/Technical-Documentation/redis-cache-resilience.md)
+for network timeouts, cache failure policies, and outage validation steps.
+
 # Prerequisites
 
 - [Docker](https://docs.docker.com/docker-for-mac/install/)
@@ -35,6 +38,12 @@ $ cp .env.example .env
 
 2.) Replace secrets in `.env` with actual values. To obtain the correct values,
 please pull from [cloud.gov](https://cloud.gov) or contact the Product Manager.
+
+Keycloak uses `KC_TDP_DJANGO_*` for the Django client and `KC_TDP_ADMIN_*` for
+the React admin app. Backend, Celery, and Keycloak must share the same values
+for `KC_TDP_DJANGO_CLIENT_SECRET` and `KC_TDP_ADMIN_CLIENT_SECRET`. See the
+[Keycloak environment variables and upgrade instructions](keycloak/README.md#environment-variables)
+when updating an existing `.env` or deployment.
 
 3.) For Django Admin access, replace the value for `DJANGO_SU_NAME` in `.env`
 with the email you use to login to [login.gov](https://login.gov)
@@ -128,13 +137,17 @@ s3_client.generate_presigned_url(**params)
 $ task backend-pytest
 ```
 
-2. Run the live Go parser integration suite separately when you need the worker to observe committed pytest fixtures in the shared Docker database.
+2. Run the live Go parser integration suite separately when you need the worker to observe committed pytest fixtures in the shared Docker database:
 
 ```bash
+# Isolated integration DB (recommended)
 $ task backend-pytest-go-integration
+
+# Or run against the active local DB and go-parser service (faster, not isolated)
+$ task backend-pytest-go-integration-active
 ```
 
-This suite is isolated from the default `pytest` run and depends on the `go-parser` service started by `task backend-up`.
+These suites are isolated from the default `pytest` run and depend on the `go-parser` service started by `task backend-up`.
 
 3. Run local linting tests by executing the following command:
 
