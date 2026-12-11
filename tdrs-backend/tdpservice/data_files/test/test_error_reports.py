@@ -162,12 +162,11 @@ def test_tanf_error_report_readme_content_and_links(active_case_error_report_wor
     assert readme["A6"].value == "Summary"
     assert readme["A6"].hyperlink.location == "Summary!A1"
     assert readme["A8"].value == "Coding Instructions"
-    assert readme["A10"].hyperlink.target == (
-        "https://www.acf.hhs.gov/ofa/policy-guidance/"
-        "tribal-tanf-data-coding-instructions"
+    assert readme["A10"].hyperlink.target == help_url(
+        "resources/tribal-tanf-coding-instructions"
     )
-    assert readme["A11"].hyperlink.target == (
-        "https://www.acf.hhs.gov/ofa/policy-guidance/acf-ofa-pi-23-04"
+    assert readme["A11"].hyperlink.target == help_url(
+        "resources/tanf-ssp-coding-instructions"
     )
     assert readme["A13"].value == "Get More Help"
 

@@ -373,15 +373,14 @@ class TanfDataErrorReportBase(ErrorReportBase):
         worksheet.write_url(
             9,
             0,
-            "https://www.acf.hhs.gov/ofa/policy-guidance/"
-            "tribal-tanf-data-coding-instructions",
+            help_url("resources/tribal-tanf-coding-instructions"),
             link,
             "For Tribal TANF data reports: Tribal TANF Instructions",
         )
         worksheet.write_url(
             10,
             0,
-            "https://www.acf.hhs.gov/ofa/policy-guidance/acf-ofa-pi-23-04",
+            help_url("resources/tanf-ssp-coding-instructions"),
             link,
             "For TANF and SSP-MOE data reports: TANF / SSP-MOE (ACF-199 / ACF-209) Instructions",
         )
