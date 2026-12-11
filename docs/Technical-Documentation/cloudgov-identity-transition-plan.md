@@ -3,7 +3,6 @@
 - **Audience:** OFA government partners and TANF Data Portal leadership
 - **Date:** December 11, 2026
 - **Deadline:** March 1, 2027
-- **Status:** Proposed; staffing, funding, and policy approval are pending.
 
 ## Recommendation
 
@@ -19,7 +18,7 @@ Cloud.gov has confirmed that service accounts will remain available for automati
 
 This plan changes platform access by/for developers, not user sign-in for the TANF Data Portal.
 
-## Decisions by December 23
+## Decisions remaining
 
 Start eligibility and timing checks now.
 
