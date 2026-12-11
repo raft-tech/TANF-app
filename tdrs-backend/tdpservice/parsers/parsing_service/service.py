@@ -352,19 +352,19 @@ class ParsingService:
                 actor="go_parser",
                 task_name=task_name,
             )
-            try:
-                _notify_data_analysts(
-                    data_file, dfs, file_meta, self.reparse_id or None
-                )
-            except Exception:
-                logger.exception(
-                    "Failed to notify data analysts after successful Go parse.",
-                    extra={
-                        "data_file_id": self.data_file_id,
-                        "reparse_id": self.reparse_id,
-                    },
-                )
             reparse_success = True
+        try:
+            _notify_data_analysts(
+                data_file, dfs, file_meta, self.reparse_id or None
+            )
+        except Exception:
+            logger.exception(
+                "Failed to notify data analysts after Go parse.",
+                extra={
+                    "data_file_id": self.data_file_id,
+                    "reparse_id": self.reparse_id,
+                },
+            )
         _finalize_reparse(
             data_file,
             self.reparse_id or None,

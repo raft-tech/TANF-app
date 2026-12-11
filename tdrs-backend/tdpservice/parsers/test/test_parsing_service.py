@@ -575,13 +575,23 @@ class TestParsingServiceExecution:
         assert data_analyst.username in notified["recipients"]
         assert notified["is_reprocessed"] is False
 
-    def test_post_parse_production_error(self, data_analyst):
-        """Verify post_parse handles parse_error for production data file."""
+    def test_post_parse_production_error(self, monkeypatch, data_analyst):
+        """Verify post_parse handles parse_error for production data file and notifies."""
+        from tdpservice.parsers.parsing_service import lifecycle
+
         datafile = DataFileFactory(
             stt=data_analyst.stt,
             version=11,
             state=SubmissionState.VIRUS_SCAN_COMPLETED,
         )
+        notified = {}
+
+        def fake_send(dfs, recipients, is_reprocessed=False):
+            notified["recipients"] = list(recipients)
+            notified["is_reprocessed"] = is_reprocessed
+
+        monkeypatch.setattr(lifecycle, "send_data_submitted_email", fake_send)
+
         ps = ParsingService(data_file=datafile)
         ps.post_parse(parse_error="Go fatal error", table_mode="go-only")
 
@@ -589,6 +599,8 @@ class TestParsingServiceExecution:
         dfs = DataFileSummary.objects.get(datafile=datafile)
         assert dfs.status == DataFileSummary.Status.REJECTED
         assert datafile.state == SubmissionState.PARSE_FAILED
+        assert data_analyst.username in notified["recipients"]
+        assert notified["is_reprocessed"] is False
 
     def test_uses_shadow_table_property(self, data_analyst):
         """Verify uses_shadow_table property correctly distinguishes production vs shadow."""
