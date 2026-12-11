@@ -46,7 +46,7 @@ class TestAdminTemplates(TestCase):
         """Test the user change request form template."""
         client = Client()
         # get reverse URL for admin/users/userchangerequest/ list view
-        client.login(username="admin", password="adminpassword")
+        client.force_login(self.admin_user)
         response = client.get(reverse("admin:users_userchangerequest_changelist"))
         self.assertEqual(response.status_code, 200)
 
@@ -70,7 +70,7 @@ class TestAdminTemplates(TestCase):
     def test_user_change_request_approve(self):
         """Test the user change request approval."""
         client = Client()
-        client.login(username="admin", password="adminpassword")
+        client.force_login(self.admin_user)
 
         # Create a change request
         change_request = UserChangeRequest.objects.create(
@@ -127,7 +127,7 @@ class TestFeatureFlagAdmin(TestCase):
         )
 
         client = Client()
-        client.login(username="superadmin", password="superpassword")
+        client.force_login(self.superuser)
         response = client.get(reverse("admin:core_featureflag_changelist"))
 
         self.assertEqual(response.status_code, 200)
@@ -136,7 +136,7 @@ class TestFeatureFlagAdmin(TestCase):
     def test_feature_flag_add_view(self):
         """Test that feature flags can be added via admin."""
         client = Client()
-        client.login(username="superadmin", password="superpassword")
+        client.force_login(self.superuser)
         response = client.get(reverse("admin:core_featureflag_add"))
 
         self.assertEqual(response.status_code, 200)
@@ -149,7 +149,7 @@ class TestFeatureFlagAdmin(TestCase):
         flag = FeatureFlag.objects.create(feature_name="edit_feature", enabled=False)
 
         client = Client()
-        client.login(username="superadmin", password="superpassword")
+        client.force_login(self.superuser)
         response = client.get(reverse("admin:core_featureflag_change", args=[flag.id]))
 
         self.assertEqual(response.status_code, 200)
@@ -201,7 +201,7 @@ class TestFeatureFlagAdmin(TestCase):
     def test_feature_flag_create_via_admin(self):
         """Test creating a feature flag through the admin interface."""
         client = Client()
-        client.login(username="superadmin", password="superpassword")
+        client.force_login(self.superuser)
 
         response = client.post(
             reverse("admin:core_featureflag_add"),
@@ -267,7 +267,7 @@ class TestFeatureFlagAdmin(TestCase):
         )
 
         client = Client()
-        client.login(username="superadmin", password="superpassword")
+        client.force_login(self.superuser)
         response = client.get(
             reverse("admin:core_featureflag_changelist"), {"q": "searchable"}
         )
@@ -282,7 +282,7 @@ class TestFeatureFlagAdmin(TestCase):
         FeatureFlag.objects.create(feature_name="disabled_flag", enabled=False)
 
         client = Client()
-        client.login(username="superadmin", password="superpassword")
+        client.force_login(self.superuser)
         response = client.get(
             reverse("admin:core_featureflag_changelist"), {"enabled__exact": "1"}
         )
@@ -353,7 +353,7 @@ class TestFeatureFlagAdmin(TestCase):
         )
 
         client = Client()
-        client.login(username="superadmin", password="superpassword")
+        client.force_login(self.superuser)
         response = client.get(reverse("admin:core_featureflag_history", args=[flag.id]))
 
         self.assertEqual(response.status_code, 200)
@@ -371,7 +371,7 @@ class TestFeatureFlagAdmin(TestCase):
         flag.save()
 
         client = Client()
-        client.login(username="superadmin", password="superpassword")
+        client.force_login(self.superuser)
         response = client.get(reverse("admin:core_featureflag_history", args=[flag.id]))
 
         self.assertEqual(response.status_code, 200)
@@ -390,7 +390,7 @@ class TestFeatureFlagAdmin(TestCase):
         history_record = flag.history.first()
 
         client = Client()
-        client.login(username="superadmin", password="superpassword")
+        client.force_login(self.superuser)
         url = reverse(
             "admin:core_featureflag_simple_history",
             args=[flag.id, history_record.history_id],

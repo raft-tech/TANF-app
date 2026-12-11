@@ -19,7 +19,7 @@ def create_test_users():
 def test_role_list(api_client, ofa_admin, create_test_users):
     """Test role list."""
     # Groups are populated in a data migrations, so are already available.
-    api_client.login(username=ofa_admin.username, password="test_password")
+    api_client.force_login(ofa_admin)
     response = api_client.get("/v1/roles/")
     assert response.status_code == status.HTTP_200_OK
     role_names = {group["name"] for group in response.data}
@@ -38,7 +38,7 @@ def test_role_list(api_client, ofa_admin, create_test_users):
 def test_role_list_unauthorized(api_client, create_test_users):
     """Data Analyst does not have access."""
     # Groups are populated in a data migrations, so are already available.
-    api_client.login(username="test__data_analyst", password="test_password")
+    api_client.force_login(User.objects.get(username="test__data_analyst"))
     response = api_client.get("/v1/roles/")
     assert response.status_code == status.HTTP_403_FORBIDDEN
 
@@ -46,7 +46,7 @@ def test_role_list_unauthorized(api_client, create_test_users):
 @pytest.mark.django_db
 def test_role_create_forbidden(api_client, create_test_users):
     """Test creating a role is no longer allowed."""
-    api_client.login(username="test__ofa_admin", password="test_password")
+    api_client.force_login(User.objects.get(username="test__ofa_admin"))
     response = api_client.post("/v1/roles/", {"name": "Test Role"})
     assert response.status_code == status.HTTP_403_FORBIDDEN
 
@@ -54,7 +54,7 @@ def test_role_create_forbidden(api_client, create_test_users):
 @pytest.mark.django_db
 def test_role_create_unauthorized(api_client, create_test_users):
     """Test data analyst does not have access."""
-    api_client.login(username="test__data_analyst", password="test_password")
+    api_client.force_login(User.objects.get(username="test__data_analyst"))
     response = api_client.post("/v1/roles/", {"name": "Test Role"})
     assert response.status_code == status.HTTP_403_FORBIDDEN
 
@@ -63,7 +63,7 @@ def test_role_create_unauthorized(api_client, create_test_users):
 def test_role_create_with_permission_forbidden(api_client, create_test_users):
     """Test creating a role with a permission is no longer allowed."""
     permission = Permission.objects.first()
-    api_client.login(username="test__ofa_admin", password="test_password")
+    api_client.force_login(User.objects.get(username="test__ofa_admin"))
     response = api_client.post(
         "/v1/roles/", {"name": "Test Role", "permissions": [permission.id]}
     )
@@ -74,7 +74,7 @@ def test_role_create_with_permission_forbidden(api_client, create_test_users):
 def test_role_update_not_found(api_client, create_test_users):
     """Test role update no longer exists."""
     group = Group.objects.get(name="OFA Admin")
-    api_client.login(username="test__ofa_admin", password="test_password")
+    api_client.force_login(User.objects.get(username="test__ofa_admin"))
     response = api_client.patch(f"/v1/roles/{group.id}/", {"name": "staff"})
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
@@ -83,6 +83,6 @@ def test_role_update_not_found(api_client, create_test_users):
 def test_role_delete_not_found(api_client, create_test_users):
     """Test role deletion no longer exists."""
     group = Group.objects.get(name="OFA Admin")
-    api_client.login(username="test__ofa_admin", password="test_password")
+    api_client.force_login(User.objects.get(username="test__ofa_admin"))
     response = api_client.delete(f"/v1/roles/{group.id}/")
     assert response.status_code == status.HTTP_404_NOT_FOUND

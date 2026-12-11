@@ -454,6 +454,13 @@ def disable_keycloak_sync(settings):
 
 
 @pytest.fixture(autouse=True)
+def fast_test_settings(settings):
+    """Use fast password hashing and disable OpenTelemetry during tests."""
+    settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+    settings.OTEL_ENABLED = False
+
+
+@pytest.fixture(autouse=True)
 def change_test_dir(monkeypatch, tmp_path):
     """Change the working directory to a temporary directory for all tests."""
     monkeypatch.chdir(tmp_path)

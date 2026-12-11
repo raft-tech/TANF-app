@@ -19,7 +19,7 @@ class TestReportFileViewAsOFASystemAdmin:
     @pytest.fixture
     def api_client_logged_in(self, api_client, ofa_system_admin):
         """Return an API client authenticated as an OFA System Admin user."""
-        api_client.login(username=ofa_system_admin.username, password="test_password")
+        api_client.force_login(ofa_system_admin)
         return api_client
 
     def test_create_report_file(
@@ -81,7 +81,7 @@ class TestReportFileViewAsDigitTeam:
     @pytest.fixture
     def api_client_logged_in(self, api_client, digit_team):
         """Return an API client authenticated as a DIGIT Team user."""
-        api_client.login(username=digit_team.username, password="test_password")
+        api_client.force_login(digit_team)
         return api_client
 
     def test_create_report_file(
@@ -143,7 +143,7 @@ class TestReportFileViewAsOFAAdmin:
     @pytest.fixture
     def api_client_logged_in(self, api_client, ofa_admin):
         """Return an API client authenticated as an OFA Admin user."""
-        api_client.login(username=ofa_admin.username, password="test_password")
+        api_client.force_login(ofa_admin)
         return api_client
 
     def test_ofa_admin_create_report_file_disallowed(
@@ -185,7 +185,7 @@ class TestReportFileViewAsDataAnalyst:
     def api_client_logged_in(self, api_client, data_analyst):
         """Return an API client authenticated as an data analyst user."""
 
-        api_client.login(username=data_analyst.username, password="test_password")
+        api_client.force_login(data_analyst)
         return api_client
 
     def test_get_report_file(self, api_client_logged_in, report_file_instance):
@@ -432,7 +432,7 @@ class TestReportFileViewAsRegionalStaff:
     @pytest.fixture
     def api_client_logged_in(self, api_client, regional_user):
         """Return an API client authenticated as a regional staff user."""
-        api_client.login(username=regional_user.username, password="test_password")
+        api_client.force_login(regional_user)
         return api_client
 
     def test_can_list_reports(
@@ -513,7 +513,7 @@ class TestReportFileReportTypeFiltering:
     @pytest.fixture
     def api_client_logged_in(self, api_client, data_analyst):
         """Return an API client authenticated as a Data Analyst."""
-        api_client.login(username=data_analyst.username, password="test_password")
+        api_client.force_login(data_analyst)
         return api_client
 
     def test_filter_by_tanf_ssp(self, api_client_logged_in, data_analyst):
@@ -642,7 +642,7 @@ class TestReportSourceReportTypeFiltering:
     @pytest.fixture
     def api_client_logged_in(self, api_client, ofa_system_admin):
         """Return an API client authenticated as an OFA System Admin."""
-        api_client.login(username=ofa_system_admin.username, password="test_password")
+        api_client.force_login(ofa_system_admin)
         return api_client
 
     def test_filter_report_sources_by_report_type(self, api_client_logged_in):
@@ -683,7 +683,7 @@ class TestReportSourceDownloadStatistics:
     @pytest.fixture
     def api_client_logged_in(self, api_client, ofa_system_admin):
         """Return an API client authenticated as an OFA System Admin."""
-        api_client.login(username=ofa_system_admin.username, password="test_password")
+        api_client.force_login(ofa_system_admin)
         return api_client
 
     def test_source_list_includes_distinct_download_counts(
@@ -793,7 +793,7 @@ class TestReportSourceDownloadStatistics:
     ):
         """DIGIT Team has the same statistics access as OFA System Admin."""
         source = report_source_statistics["source"]
-        api_client.login(username=digit_team.username, password="test_password")
+        api_client.force_login(digit_team)
 
         response = api_client.get(
             f"{self.root_url}{source.id}/download-statistics/"
@@ -813,7 +813,7 @@ class TestReportSourceDownloadStatistics:
         url = f"{self.root_url}{source.id}/download-statistics/"
 
         for user in [data_analyst, regional_user]:
-            api_client.login(username=user.username, password="test_password")
+            api_client.force_login(user)
             response = api_client.get(url)
             assert response.status_code == status.HTTP_403_FORBIDDEN
             api_client.logout()
