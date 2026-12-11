@@ -39,12 +39,27 @@ route:
         - alertname="KnowledgeCenterCheckFailed"
         - env="production"
       receiver: mattermost
-    # Only alert dev team of uptime issues
+    # Retain the previous name while Alertmanager and Prometheus roll out separately.
     - matchers:
-        - alertname=~"UpTime"
+        - alertname=~"UpTime|LowScrapeAvailability24h"
+        - severity="WARNING"
+      group_by: ['alertname', 'env', 'service', 'job', 'instance']
       receiver: dev-team-emails
       repeat_interval: 48h
       continue: true
+    - matchers:
+        - alertname=~"UpTime|LowScrapeAvailability24h"
+        - severity="WARNING"
+      group_by: ['alertname', 'env', 'service', 'job', 'instance']
+      receiver: dev-mattermost
+      repeat_interval: 48h
+    # Current Celery warnings also use the dev channel, with hourly reminders.
+    - matchers:
+        - alertname=~"CeleryExporterUnavailable|CeleryWorkerDown|CeleryWorkerMetricsMissing"
+        - severity="WARNING"
+      group_by: ['alertname', 'env', 'service', 'job', 'instance']
+      receiver: dev-mattermost
+      repeat_interval: 1h
     # Send all severity CRITICAL/ERROR alerts to OFA admin emails
     - matchers:
         - severity=~"ERROR|CRITICAL"
@@ -75,11 +90,10 @@ inhibit_rules:
     #   If all label names listed in `equal` are missing
     #   from both the source and target alerts,
     #   the inhibition rule will apply!
-    equal: [alertname, env, service]
-  - source_matchers: [alertname=~"LocalBackendDown|DevEnvironmentBackendDown| StagingBackendDown|ProductionBackendDown"]
-    target_match:
-      alertname: 'UpTime'
-    equal: ['environment', 'service']
+    equal: [alertname, env, service, job, instance]
+  - source_matchers: [alertname=~"LocalBackendDown|DevEnvironmentBackendDown|StagingBackendDown|ProductionBackendDown"]
+    target_matchers: [alertname=~"UpTime|LocalUpTime|LowScrapeAvailability24h"]
+    equal: [env, service, job, instance]
 receivers:
   - name: 'admin-team-emails'
     email_configs:
