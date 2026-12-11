@@ -250,3 +250,29 @@ class GlobalPermission(Permission):
         )
         self.content_type = content_type
         super().save(*args, **kwargs)
+
+
+class ResourceLink(models.Model):
+    """Centralized external resource link targets manageable via Django Admin."""
+
+    class Meta:
+        """Metadata."""
+
+        ordering = ["slug"]
+        verbose_name = "Resource Link"
+        verbose_name_plural = "Resource Links"
+
+    slug = models.SlugField(max_length=100, unique=True, db_index=True)
+    title = models.CharField(max_length=255)
+    url = models.URLField(max_length=500)
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    history = HistoricalRecords()
+
+    def __str__(self) -> str:
+        """Return string representation of the resource link."""
+        status = "active" if self.is_active else "inactive"
+        return f"{self.slug} ({status})"

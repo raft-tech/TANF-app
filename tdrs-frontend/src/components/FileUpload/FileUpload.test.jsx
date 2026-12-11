@@ -535,7 +535,7 @@ describe('FileUpload', () => {
         expect(helpLink).toBeInTheDocument()
         expect(helpLink).toHaveAttribute(
           'href',
-          'https://acf.gov/sites/default/files/documents/ofa/transmission_file_header_trailer_record.pdf'
+          '/help/resources/transmission-file-header-trailer-layout'
         )
 
         // Verify the action was dispatched with the correct type

@@ -6,6 +6,9 @@ from django.conf import settings
 from django.contrib.admin.models import ADDITION, LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import caches
+from django.http import Http404, HttpResponseRedirect
+from django.utils.cache import add_never_cache_headers
+from django.views import View
 
 from rest_framework import viewsets
 from rest_framework.decorators import api_view, permission_classes
@@ -13,6 +16,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from tdpservice.core.models import FeatureFlag
+from tdpservice.core.resource_links import resolve_resource_link_url
 from tdpservice.core.serializers import FeatureFlagSerializer
 from tdpservice.data_files.models import DataFile
 
@@ -95,3 +99,19 @@ class FeatureFlagViewset(viewsets.ReadOnlyModelViewSet):
 
         serializer = self.get_serializer(flag)
         return Response(serializer.data)
+
+
+class ResourceLinkRedirectView(View):
+    """Public temporary redirect for centralized external resource links."""
+
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request, slug: str, *args, **kwargs):
+        """Redirect to the configured destination URL without caching."""
+        destination = resolve_resource_link_url(slug)
+        if destination is None:
+            raise Http404("Resource link not found.")
+
+        response = HttpResponseRedirect(destination)
+        add_never_cache_headers(response)
+        return response

@@ -12,7 +12,7 @@ from django.utils.safestring import mark_safe
 from django_json_widget.widgets import JSONEditorWidget
 from simple_history.admin import SimpleHistoryAdmin
 
-from tdpservice.core.models import BaseLog, FeatureFlag
+from tdpservice.core.models import BaseLog, FeatureFlag, ResourceLink
 from tdpservice.core.utils import ReadOnlyAdminMixin
 
 # LogEntry needs to be de-registered first before registering a custom Admin Model below.
@@ -151,3 +151,13 @@ class FeatureFlagAdmin(SimpleHistoryAdmin):
     def has_delete_permission(self, request, obj=None):
         """Only allow superusers to delete feature flags."""
         return request.user.is_superuser
+
+
+@admin.register(ResourceLink)
+class ResourceLinkAdmin(SimpleHistoryAdmin):
+    """Admin interface for centralized ResourceLink redirects."""
+
+    list_display = ["slug", "title", "url", "is_active", "updated_at"]
+    list_filter = ["is_active"]
+    search_fields = ["slug", "title", "url", "description"]
+    readonly_fields = ["created_at", "updated_at"]
