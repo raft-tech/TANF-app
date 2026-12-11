@@ -630,6 +630,38 @@ year is absent from `activeYears`, that year remains available for submission
 history but is read-only. A `readonlyYears` list is unnecessary because every
 year not explicitly active is read-only by default.
 
+To schedule a close, keep the fiscal year in `activeYears` and add an entry to
+`scheduledRemovals` in the flag's **Config** field. Use the published time zone's
+IANA name. For a published last day of November 30, 2026 in Eastern Time, enter
+midnight at the start of December 1.
+
+```json
+{
+  "activeYears": [2025, 2026],
+  "scheduledRemovals": [
+    {
+      "configKey": "activeYears",
+      "values": [2025],
+      "localDateTime": "2026-12-01T00:00:00",
+      "timeZone": "America/New_York"
+    }
+  ]
+}
+```
+
+`localDateTime` accepts `YYYY-MM-DDTHH:MM` or `YYYY-MM-DDTHH:MM:SS`. Django
+Admin rejects unknown time zones and local times that are skipped or repeated
+during daylight saving transitions. `configKey` must name a list in the flag's
+configuration. The schedule takes effect at the specified instant for all STTs.
+The example closes FY2025 at 05:00 UTC and leaves FY2026 available for uploads.
+Users can continue viewing submission history and error reports after a close.
+
+The feature flag evaluator applies due removals whenever it reads the flag.
+The API provides pending removals as UTC timestamps so an open FRA Reports page
+can update at the cutoff. Django Admin retains the entered schedule in the
+flag's configuration and audit history. Edit or remove the entry to reschedule
+or cancel the cutoff.
+
 ## Affected Systems
 
 This feature will affect the following systems:

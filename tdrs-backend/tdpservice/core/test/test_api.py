@@ -1,6 +1,7 @@
 """Core API tests."""
 
 import uuid
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 from django.contrib.admin.models import LogEntry
@@ -231,3 +232,46 @@ class TestFeatureFlagViewset(TestCase):
         assert first_flag["rollout_percentage"] == 50
         assert first_flag["enabled"] is True
         assert second_flag["enabled"] is False
+
+    def test_scheduled_config_changes_apply_to_warm_cache(self):
+        """Publish the cutoff before it takes effect and apply it after it is due."""
+        flag = FeatureFlag.objects.create(
+            feature_name="scheduled-years",
+            enabled=True,
+            config={
+                "activeYears": [2025, 2026],
+                "scheduledRemovals": [
+                    {
+                        "configKey": "activeYears",
+                        "values": [2025],
+                        "localDateTime": "2026-12-01T00:00:00",
+                        "timeZone": "America/New_York",
+                    }
+                ],
+            },
+        )
+        url = reverse("feature-flag-detail", args=(flag.feature_name,))
+
+        with patch("tdpservice.core.feature_flag_scheduling.timezone.now") as now:
+            now.return_value = datetime(2026, 12, 1, tzinfo=UTC)
+            before_cutoff = self.api_client.get(url)
+            now.return_value = datetime(2026, 12, 1, 5, tzinfo=UTC)
+            at_cutoff = self.api_client.get(url)
+
+        assert before_cutoff.data["config"] == {
+            "activeYears": [2025, 2026],
+            "scheduledRemovals": [
+                {
+                    "configKey": "activeYears",
+                    "values": [2025],
+                    "effectiveAt": "2026-12-01T05:00:00+00:00",
+                }
+            ],
+        }
+        assert at_cutoff.data["enabled"] is True
+        assert at_cutoff.data["config"] == {
+            "activeYears": [2026],
+            "scheduledRemovals": [],
+        }
+        flag.refresh_from_db()
+        assert flag.config["activeYears"] == [2025, 2026]
