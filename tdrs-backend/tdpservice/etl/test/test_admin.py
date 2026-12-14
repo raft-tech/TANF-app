@@ -4,7 +4,6 @@ import json
 import re
 from decimal import Decimal
 from html import unescape
-from unittest.mock import patch
 
 from django.contrib.admin.sites import AdminSite
 from django.urls import reverse
@@ -19,6 +18,15 @@ from tdpservice.etl.registry import get_pipeline_definition
 from tdpservice.etl.runner import PipelineRunFactory
 
 
+@pytest.fixture
+def admin_staff_user(ofa_system_admin):
+    """Promote ofa_system_admin to staff/superuser for Django Admin tests."""
+    ofa_system_admin.is_staff = True
+    ofa_system_admin.is_superuser = True
+    ofa_system_admin.save(update_fields=["is_staff", "is_superuser"])
+    return ofa_system_admin
+
+
 def _create_pipeline_run() -> ETLPipelineRun:
     return PipelineRunFactory.for_pipeline_key("statistical_weights").create(
         parameters={"fiscal_year": 2026, "program": Program.Code.TANF},
@@ -29,16 +37,15 @@ def _create_pipeline_run() -> ETLPipelineRun:
 @pytest.mark.django_db
 def test_pipeline_run_admin_add_creates_and_enqueues_pipeline_run(
     client,
-    ofa_system_admin,
+    admin_staff_user,
     django_capture_on_commit_callbacks,
+    mocker,
 ):
     """Admin additions use the validated pipeline creation and launch flow."""
-    assert client.login(username=ofa_system_admin.username, password="test_password")
+    assert client.login(username=admin_staff_user.username, password="test_password")
 
-    with (
-        patch("tdpservice.etl.admin.enqueue_pipeline_run") as enqueue_pipeline_run,
-        django_capture_on_commit_callbacks(execute=True),
-    ):
+    enqueue_pipeline_run = mocker.patch("tdpservice.etl.admin.enqueue_pipeline_run")
+    with django_capture_on_commit_callbacks(execute=True):
         response = client.post(
             reverse("admin:etl_etlpipelinerun_add"),
             {
@@ -67,7 +74,7 @@ def test_pipeline_run_admin_add_creates_and_enqueues_pipeline_run(
         "section": "1",
     }
     assert pipeline_run.trigger_source == ETLPipelineRun.TriggerSource.ADMIN
-    assert str(pipeline_run.triggered_by_id) == str(ofa_system_admin.id)
+    assert str(pipeline_run.triggered_by_id) == str(admin_staff_user.id)
     assert list(pipeline_run.node_runs.values_list("node_key", flat=True)) == [
         node.key for node in get_pipeline_definition("statistical_weights").nodes
     ]
@@ -75,9 +82,9 @@ def test_pipeline_run_admin_add_creates_and_enqueues_pipeline_run(
 
 
 @pytest.mark.django_db
-def test_pipeline_run_admin_add_rejects_invalid_parameters(client, ofa_system_admin):
+def test_pipeline_run_admin_add_rejects_invalid_parameters(client, admin_staff_user):
     """Admin additions display pipeline parameter validation errors."""
-    assert client.login(username=ofa_system_admin.username, password="test_password")
+    assert client.login(username=admin_staff_user.username, password="test_password")
 
     response = client.post(
         reverse("admin:etl_etlpipelinerun_add"),
@@ -98,10 +105,10 @@ def test_pipeline_run_admin_add_rejects_invalid_parameters(client, ofa_system_ad
 
 
 @pytest.mark.django_db
-def test_pipeline_run_admin_add_rejects_active_duplicate(client, ofa_system_admin):
+def test_pipeline_run_admin_add_rejects_active_duplicate(client, admin_staff_user):
     """Admin additions report an active run conflict without creating a duplicate."""
     pipeline_run = _create_pipeline_run()
-    assert client.login(username=ofa_system_admin.username, password="test_password")
+    assert client.login(username=admin_staff_user.username, password="test_password")
 
     response = client.post(
         reverse("admin:etl_etlpipelinerun_add"),
@@ -150,7 +157,7 @@ def test_pipeline_run_admin_final_output_link_filters_statistical_weights_table(
 
 @pytest.mark.django_db
 def test_pipeline_run_admin_final_output_link_opens_filtered_admin_table(
-    client, ofa_system_admin
+    client, admin_staff_user
 ):
     """The generated table link opens the admin changelist scoped to that output."""
     pipeline_run = _create_pipeline_run()
@@ -201,7 +208,7 @@ def test_pipeline_run_admin_final_output_link_opens_filtered_admin_table(
     link = str(pipeline_run_admin.final_output_link(pipeline_run))
     match = re.search("href='([^']+)'", link)
     assert match is not None
-    assert client.login(username=ofa_system_admin.username, password="test_password")
+    assert client.login(username=admin_staff_user.username, password="test_password")
 
     response = client.get(unescape(match.group(1)))
 

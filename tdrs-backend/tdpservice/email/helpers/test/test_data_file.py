@@ -470,115 +470,113 @@ class TestGetPiaQuarterLabel:
 class TestGetTanfAggregatesContextCount:
     """Tests for get_tanf_aggregates_context_count."""
 
-    def test_with_case_data(self):
-        """Test aggregation with typical case data months."""
+    @pytest.mark.parametrize(
+        "case_aggregates,expected",
+        [
+            (
+                {
+                    "months": [
+                        {
+                            "month": "Jan",
+                            "accepted_without_errors": 10,
+                            "accepted_with_errors": 2,
+                        },
+                        {
+                            "month": "Feb",
+                            "accepted_without_errors": 8,
+                            "accepted_with_errors": 3,
+                        },
+                        {
+                            "month": "Mar",
+                            "accepted_without_errors": 12,
+                            "accepted_with_errors": 1,
+                        },
+                    ],
+                    "rejected": 5,
+                },
+                {
+                    "cases_without_errors": 30,
+                    "cases_with_errors": 6,
+                    "records_unable_to_process": 5,
+                },
+            ),
+            (
+                {
+                    "months": [
+                        {
+                            "month": "Jan",
+                            "accepted_without_errors": "N/A",
+                            "accepted_with_errors": "N/A",
+                        },
+                    ],
+                    "rejected": 0,
+                },
+                {
+                    "cases_without_errors": 0,
+                    "cases_with_errors": 0,
+                    "records_unable_to_process": 0,
+                },
+            ),
+            (
+                None,
+                {
+                    "cases_without_errors": 0,
+                    "cases_with_errors": 0,
+                    "records_unable_to_process": 0,
+                },
+            ),
+        ],
+    )
+    def test_aggregates_context_count(self, case_aggregates, expected):
+        """Aggregate case counts across months, N/A values, and empty aggregates."""
         dfs = DataFileSummary()
-        dfs.case_aggregates = {
-            "months": [
-                {
-                    "month": "Jan",
-                    "accepted_without_errors": 10,
-                    "accepted_with_errors": 2,
-                },
-                {
-                    "month": "Feb",
-                    "accepted_without_errors": 8,
-                    "accepted_with_errors": 3,
-                },
-                {
-                    "month": "Mar",
-                    "accepted_without_errors": 12,
-                    "accepted_with_errors": 1,
-                },
-            ],
-            "rejected": 5,
-        }
-        result = get_tanf_aggregates_context_count(dfs)
-        assert result == {
-            "cases_without_errors": 30,
-            "cases_with_errors": 6,
-            "records_unable_to_process": 5,
-        }
-
-    def test_with_na_values(self):
-        """Test aggregation handles N/A values from rejected status."""
-        dfs = DataFileSummary()
-        dfs.case_aggregates = {
-            "months": [
-                {
-                    "month": "Jan",
-                    "accepted_without_errors": "N/A",
-                    "accepted_with_errors": "N/A",
-                },
-            ],
-            "rejected": 0,
-        }
-        result = get_tanf_aggregates_context_count(dfs)
-        assert result == {
-            "cases_without_errors": 0,
-            "cases_with_errors": 0,
-            "records_unable_to_process": 0,
-        }
-
-    def test_with_empty_aggregates(self):
-        """Test aggregation handles empty/None case_aggregates."""
-        dfs = DataFileSummary()
-        dfs.case_aggregates = None
-        result = get_tanf_aggregates_context_count(dfs)
-        assert result == {
-            "cases_without_errors": 0,
-            "cases_with_errors": 0,
-            "records_unable_to_process": 0,
-        }
+        dfs.case_aggregates = case_aggregates
+        assert get_tanf_aggregates_context_count(dfs) == expected
 
 
 class TestGetTanfTotalErrorsContextCount:
     """Tests for get_tanf_total_errors_context_count."""
 
-    def test_with_total_errors_data(self):
-        """Test aggregation sums total_errors across months."""
+    @pytest.mark.parametrize(
+        "case_aggregates,expected",
+        [
+            (
+                {
+                    "months": [
+                        {"month": "Jan", "total_errors": 5},
+                        {"month": "Feb", "total_errors": 3},
+                        {"month": "Mar", "total_errors": 7},
+                    ],
+                },
+                {"total_errors": 15},
+            ),
+            (
+                {
+                    "months": [
+                        {"month": "Jan", "total_errors": "N/A"},
+                        {"month": "Feb", "total_errors": "N/A"},
+                    ],
+                },
+                {"total_errors": 0},
+            ),
+            (None, {"total_errors": 0}),
+            (
+                {
+                    "months": [
+                        {"month": "Jan", "total_errors": 5},
+                        {"month": "Feb", "total_errors": "N/A"},
+                        {"month": "Mar", "total_errors": 10},
+                    ],
+                },
+                {"total_errors": 15},
+            ),
+        ],
+    )
+    def test_total_errors_context_count(self, case_aggregates, expected):
+        """Sum total_errors across months, N/A values, mixed values, and empty aggregates."""
         dfs = DataFileSummary()
-        dfs.case_aggregates = {
-            "months": [
-                {"month": "Jan", "total_errors": 5},
-                {"month": "Feb", "total_errors": 3},
-                {"month": "Mar", "total_errors": 7},
-            ],
-        }
-        result = get_tanf_total_errors_context_count(dfs)
-        assert result == {"total_errors": 15}
-
-    def test_with_na_values(self):
-        """Test aggregation handles N/A values from rejected status."""
-        dfs = DataFileSummary()
-        dfs.case_aggregates = {
-            "months": [
-                {"month": "Jan", "total_errors": "N/A"},
-                {"month": "Feb", "total_errors": "N/A"},
-            ],
-        }
-        result = get_tanf_total_errors_context_count(dfs)
-        assert result == {"total_errors": 0}
-
-    def test_with_empty_aggregates(self):
-        """Test aggregation handles empty/None case_aggregates."""
-        dfs = DataFileSummary()
-        dfs.case_aggregates = None
-        result = get_tanf_total_errors_context_count(dfs)
-        assert result == {"total_errors": 0}
-
-    def test_with_mixed_values(self):
-        """Test aggregation handles mix of numeric and N/A values."""
-        dfs = DataFileSummary()
-        dfs.case_aggregates = {
-            "months": [
-                {"month": "Jan", "total_errors": 5},
-                {"month": "Feb", "total_errors": "N/A"},
-                {"month": "Mar", "total_errors": 10},
-            ],
-        }
-        result = get_tanf_total_errors_context_count(dfs)
-        assert result == {"total_errors": 15}
+        dfs.case_aggregates = case_aggregates
+        assert get_tanf_total_errors_context_count(dfs) == expected
 
 
 @pytest.mark.django_db
@@ -617,9 +615,19 @@ def test_send_stuck_file_email(user, stt):
 
 
 @pytest.mark.django_db
-def test_submission_date_formatted_in_stt_timezone(user, stt):
-    """Test that the email submission_date is formatted in the STT's timezone."""
-    stt.timezone = "America/Chicago"
+@pytest.mark.parametrize(
+    "stt_timezone,expected_timestamp",
+    [
+        ("America/Chicago", "01/15/2024 12:00 PM CST"),
+        ("America/New_York", "01/15/2024 01:00 PM EST"),
+        ("", "01/15/2024 06:00 PM UTC"),
+    ],
+)
+def test_submission_date_formatted_in_stt_timezone(
+    user, stt, stt_timezone, expected_timestamp
+):
+    """Format email submission_date in the STT timezone or fall back to UTC."""
+    stt.timezone = stt_timezone
     stt.save()
 
     df = DataFile.objects.create(
@@ -633,7 +641,6 @@ def test_submission_date_formatted_in_stt_timezone(user, stt):
         version=1,
         stt=stt,
     )
-    # Override created_at to a known UTC time (2024-01-15 18:00 UTC = 12:00 PM CST)
     DataFile.objects.filter(pk=df.pk).update(
         created_at=datetime(2024, 1, 15, 18, 0, 0, tzinfo=timezone.utc)
     )
@@ -648,73 +655,4 @@ def test_submission_date_formatted_in_stt_timezone(user, stt):
 
     assert len(mail.outbox) == 1
     body = mail.outbox[0].alternatives[0][0]  # HTML body
-    assert "01/15/2024 12:00 PM CST" in body
-
-
-@pytest.mark.django_db
-def test_submission_date_formatted_in_eastern_timezone(user, stt):
-    """Test that Eastern timezone formatting includes EST/EDT label."""
-    stt.timezone = "America/New_York"
-    stt.save()
-
-    df = DataFile.objects.create(
-        user=user,
-        section=Section.objects.get(
-            program__code=Program.Code.TANF,
-            name=Section.Name.ACTIVE_CASE_DATA,
-        ),
-        quarter="Q1",
-        year=2021,
-        version=1,
-        stt=stt,
-    )
-    # 2024-01-15 18:00 UTC = 1:00 PM EST (January, so EST not EDT)
-    DataFile.objects.filter(pk=df.pk).update(
-        created_at=datetime(2024, 1, 15, 18, 0, 0, tzinfo=timezone.utc)
-    )
-    df.refresh_from_db()
-
-    dfs = DataFileSummary.objects.create(
-        datafile=df,
-        status=DataFileSummary.Status.ACCEPTED,
-    )
-
-    send_data_submitted_email(dfs, ["test@not-real.com"])
-
-    assert len(mail.outbox) == 1
-    body = mail.outbox[0].alternatives[0][0]
-    assert "01/15/2024 01:00 PM EST" in body
-
-
-@pytest.mark.django_db
-def test_submission_date_utc_fallback_when_no_timezone(user, stt):
-    """Test that submission_date falls back to UTC when STT has no timezone."""
-    stt.timezone = ""
-    stt.save()
-
-    df = DataFile.objects.create(
-        user=user,
-        section=Section.objects.get(
-            program__code=Program.Code.TANF,
-            name=Section.Name.ACTIVE_CASE_DATA,
-        ),
-        quarter="Q1",
-        year=2021,
-        version=1,
-        stt=stt,
-    )
-    DataFile.objects.filter(pk=df.pk).update(
-        created_at=datetime(2024, 1, 15, 18, 0, 0, tzinfo=timezone.utc)
-    )
-    df.refresh_from_db()
-
-    dfs = DataFileSummary.objects.create(
-        datafile=df,
-        status=DataFileSummary.Status.ACCEPTED,
-    )
-
-    send_data_submitted_email(dfs, ["test@not-real.com"])
-
-    assert len(mail.outbox) == 1
-    body = mail.outbox[0].alternatives[0][0]
-    assert "01/15/2024 06:00 PM UTC" in body
+    assert expected_timestamp in body

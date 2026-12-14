@@ -26,7 +26,7 @@ from tdpservice.parsers.models import (
     ParserError,
     ParserErrorCategoryChoices,
 )
-from tdpservice.parsers.test.factories import ParsingFileFactory
+from tdpservice.parsers.test.factories import DataFileFactory
 from tdpservice.search_indexes.models.fra import TANF_Exiter1
 from tdpservice.search_indexes.models.ssp import (
     SSP_M1,
@@ -276,7 +276,7 @@ class TestGoParse:
         self, dfs, program_type, section_name, header
     ):
         """Test Go parser accepts valid zero-record TANF, SSP, and Tribal files."""
-        datafile = ParsingFileFactory(
+        datafile = DataFileFactory(
             year=2025,
             quarter="Q1",
             section=section_name,
@@ -296,7 +296,7 @@ class TestGoParse:
     @pytest.mark.django_db(transaction=True)
     def test_go_parse_zero_record_bad_trailer_count_rejected(self, dfs):
         """Test Go parser rejects zero-record files when trailer count is not zero."""
-        datafile = ParsingFileFactory(
+        datafile = DataFileFactory(
             year=2025,
             quarter="Q1",
             section=Section.Name.ACTIVE_CASE_DATA,

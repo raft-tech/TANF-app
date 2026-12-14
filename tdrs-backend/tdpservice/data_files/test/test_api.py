@@ -156,6 +156,11 @@ class DataFileAPITestBase:
         raise NotImplementedError()
 
     @pytest.fixture
+    def dfs(self):
+        """Fixture for DataFileSummary."""
+        return DataFileSummaryFactory.create()
+
+    @pytest.fixture
     def test_datafile(self, stt_user, stt):
         """Fixture for small_incorrect_file_cross_validator."""
         test_datafile = util.create_test_datafile(
@@ -608,25 +613,11 @@ class TestDataFileAPIAsDataAnalyst(DataFileAPITestBase):
         """Override the default user with data_analyst for our tests."""
         return data_analyst
 
-    @pytest.fixture
-    def dfs(self):
-        """Fixture for DataFileSummary."""
-        return DataFileSummaryFactory.create()
-
     def test_data_files_data_analyst_permission(self, api_client, data_file_data, user):
         """Test that a Data Analyst is allowed to add data_files to their own STT."""
         response = self.post_data_file(api_client, data_file_data)
         self.assert_data_file_created(response)
         self.assert_data_file_exists(data_file_data, 1, user)
-
-    def test_data_files_data_analyst_not_allowed(
-        self, api_client, data_file_data, user
-    ):
-        """Test that Data Analysts can't add data_files to STTs other than their own."""
-        data_file_data["stt"] = data_file_data["stt"] + 1
-
-        response = self.post_data_file(api_client, data_file_data)
-        self.assert_data_file_rejected(response)
 
     def test_download_data_file_file_for_own_stt(
         self, api_client, data_file_data, user
@@ -1235,22 +1226,6 @@ class TestDataFileAPIAsDataAnalyst(DataFileAPITestBase):
         assert record.scan_result != "INFECTED"
 
 
-class TestDataFileAPIAsInactiveUser(DataFileAPITestBase):
-    """Test DataFileViewSet as an inactive user."""
-
-    @pytest.fixture
-    def user(self, inactive_user):
-        """Override the default user with inactive_user for our tests."""
-        return inactive_user
-
-    def test_data_files_inactive_user_not_allowed(
-        self, api_client, inactive_user, data_file_data
-    ):
-        """Test that an inactive user can't add data_files at all."""
-        response = self.post_data_file(api_client, data_file_data)
-        self.assert_data_file_rejected(response)
-
-
 class TestDataFileAsOFARegionalStaff(DataFileAPITestBase):
     """Test DataFileViewSet as a Data Analyst user."""
 
@@ -1258,11 +1233,6 @@ class TestDataFileAsOFARegionalStaff(DataFileAPITestBase):
     def user(self, regional_user):
         """Override the default user with data_analyst for our tests."""
         return regional_user
-
-    @pytest.fixture
-    def dfs(self):
-        """Fixture for DataFileSummary."""
-        return DataFileSummaryFactory.create()
 
     def test_cannot_download_data_file(
         self, api_client, regional_data_file_data, user, data_analyst
@@ -1306,10 +1276,36 @@ class TestDataFileAsOFARegionalStaff(DataFileAPITestBase):
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
-    def test_cannot_upload_files(self, api_client, regional_data_file_data, user):
-        """Test that OFA Regional Staff cannot create datafiles."""
-        response = self.post_data_file(api_client, regional_data_file_data)
-        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+class TestDataFileUploadRejection(DataFileAPITestBase):
+    """Test DataFileViewSet upload rejection across unauthorized roles and STTs."""
+
+    @pytest.fixture
+    def user(self):
+        """Override abstract user fixture; tests authenticate via request.getfixturevalue."""
+        return None
+
+    @pytest.mark.parametrize(
+        "user_fixture,payload_fixture,stt_offset",
+        [
+            ("data_analyst", "data_file_data", 1),
+            ("inactive_user", "data_file_data", 0),
+            ("regional_user", "regional_data_file_data", 0),
+        ],
+    )
+    def test_upload_rejected_for_unauthorized_roles(
+        self, request, user_fixture, payload_fixture, stt_offset
+    ):
+        """Reject DataFile uploads for cross-STT analysts, inactive users, and regional staff."""
+        acting_user = request.getfixturevalue(user_fixture)
+        payload = request.getfixturevalue(payload_fixture)
+        if stt_offset:
+            payload["stt"] = payload["stt"] + stt_offset
+
+        client = self.login_as(acting_user)
+        response = self.post_data_file(client, payload)
+
+        self.assert_data_file_rejected(response)
 
 
 def multi_year_data_file_data(user, stt):

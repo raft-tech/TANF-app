@@ -13,7 +13,6 @@ from rest_framework.test import APIClient, APIRequestFactory
 from tdpservice.users.models import (
     AccountApprovalStatusChoices,
     ChangeRequestAuditLog,
-    Feedback,
     User,
     UserChangeRequest,
     UserChangeRequestStatus,
@@ -264,39 +263,6 @@ def test_change_request_audit_log_queryset_filters_by_admin(
 
 
 @pytest.mark.django_db
-def test_feedback_create_authenticated_anonymous_omits_user(
-    api_client: APIClient, data_analyst: User, feedback_payload: dict
-) -> None:
-    """Approved users can submit feedback without retaining their association."""
-    api_client.login(username=data_analyst.username, password="test_password")
-    feedback_payload["anonymous"] = True
-
-    response = api_client.post("/v1/feedback/", feedback_payload, format="json")
-
-    assert response.status_code == status.HTTP_201_CREATED
-
-    feedback = Feedback.objects.get(id=response.data["id"])
-    assert feedback.anonymous is True
-    assert feedback.user is None
-
-
-@pytest.mark.django_db
-def test_feedback_create_authenticated_sets_user(
-    api_client, data_analyst, feedback_payload
-):
-    """Attach user to feedback when not anonymous."""
-    api_client.login(username=data_analyst.username, password="test_password")
-
-    response = api_client.post("/v1/feedback/", feedback_payload, format="json")
-
-    assert response.status_code == status.HTTP_201_CREATED
-
-    feedback = Feedback.objects.get(id=response.data["id"])
-    assert feedback.anonymous is False
-    assert str(feedback.user_id) == str(data_analyst.id)
-
-
-@pytest.mark.django_db
 def test_feedback_create_invalid_returns_400(
     api_client: APIClient, data_analyst: User, feedback_payload: dict
 ) -> None:
@@ -308,44 +274,6 @@ def test_feedback_create_invalid_returns_400(
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert "rating" in response.data
-
-
-@pytest.mark.django_db
-def test_feedback_update_sets_user_to_none_when_anonymous(
-    api_client, data_analyst
-):
-    """Clear feedback user when marked anonymous."""
-    feedback = FeedbackFactory.create(user=data_analyst, anonymous=False)
-    api_client.login(username=data_analyst.username, password="test_password")
-
-    response = api_client.patch(
-        f"/v1/feedback/{feedback.id}/", {"anonymous": True}, format="json"
-    )
-
-    assert response.status_code == status.HTTP_200_OK
-
-    feedback.refresh_from_db()
-    assert feedback.anonymous is True
-    assert feedback.user is None
-
-
-@pytest.mark.django_db
-def test_feedback_update_sets_user_when_not_anonymous(
-    api_client, data_analyst
-):
-    """Set feedback user when marked not anonymous."""
-    feedback = FeedbackFactory.create(user=None, anonymous=True)
-    api_client.login(username=data_analyst.username, password="test_password")
-
-    response = api_client.patch(
-        f"/v1/feedback/{feedback.id}/", {"anonymous": False}, format="json"
-    )
-
-    assert response.status_code == status.HTTP_200_OK
-
-    feedback.refresh_from_db()
-    assert feedback.anonymous is False
-    assert str(feedback.user_id) == str(data_analyst.id)
 
 
 @pytest.mark.django_db

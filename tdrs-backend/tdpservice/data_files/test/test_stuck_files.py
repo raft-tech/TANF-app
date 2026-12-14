@@ -260,54 +260,52 @@ def test_stale_lifecycle_state_matrix(stt_user, stt, state, is_stale_eligible):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("summary_status", [None, DataFileSummary.Status.PENDING])
-def test_stale_parse_is_ready_to_be_marked_stuck(
+@pytest.mark.parametrize(
+    "age,expected_stale",
+    [
+        (timedelta(days=1, minutes=1), True),
+        (timedelta(hours=23), False),
+    ],
+)
+def test_pending_parse_staleness_respects_one_day_threshold(
     stt_user,
     stt,
-    summary_status,
+    age,
+    expected_stale,
 ):
-    """Finds parses with missing or PENDING summaries after one day."""
+    """Finds PENDING parses only after the one-day threshold."""
     datafile = make_datafile(
         stt_user,
         stt,
         1,
         state=SubmissionState.PARSE_STARTED,
     )
-    set_created_at(datafile, timezone.now() - timedelta(days=1, minutes=1))
-    if summary_status is not None:
-        make_summary(datafile, summary_status)
+    set_created_at(datafile, timezone.now() - age)
+    make_summary(datafile, DataFileSummary.Status.PENDING)
 
     stale_files = get_stale_lifecycle_files()
 
-    assert list(stale_files.values_list("pk", flat=True)) == [datafile.pk]
+    expected_ids = [datafile.pk] if expected_stale else []
+    assert list(stale_files.values_list("pk", flat=True)) == expected_ids
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("summary_status", [None, DataFileSummary.Status.PENDING])
-def test_parse_less_than_a_day_old_is_not_stale(
+@pytest.mark.parametrize(
+    "started_age,timeout_offset,expected_stale",
+    [
+        (timedelta(days=1, minutes=1), timedelta(days=1), True),
+        (timedelta(hours=23), timedelta(hours=1), False),
+        (timedelta(hours=1), timedelta(minutes=-1), True),
+    ],
+)
+def test_reparse_staleness_respects_lifecycle_and_timeout_deadlines(
     stt_user,
     stt,
-    summary_status,
+    started_age,
+    timeout_offset,
+    expected_stale,
 ):
-    """Ignores parses that have not reached the one-day threshold."""
-    datafile = make_datafile(
-        stt_user,
-        stt,
-        1,
-        state=SubmissionState.PARSE_STARTED,
-    )
-    set_created_at(datafile, timezone.now() - timedelta(hours=23))
-    if summary_status is not None:
-        make_summary(datafile, summary_status)
-
-    stale_files = get_stale_lifecycle_files()
-
-    assert stale_files.count() == 0
-
-
-@pytest.mark.django_db
-def test_reparse_older_than_a_day_is_stale(stt_user, stt):
-    """Apply the lifecycle timeout even before a reparse-specific deadline."""
+    """Mark unfinished reparses stale when either lifecycle or ReparseMeta timeout expires."""
     now = timezone.now()
     datafile = make_datafile(
         stt_user,
@@ -317,78 +315,21 @@ def test_reparse_older_than_a_day_is_stale(stt_user, stt):
     )
     set_created_at(datafile, now - timedelta(days=30))
     make_summary(datafile, DataFileSummary.Status.PENDING)
-    reparse = ReparseMetaFactory.create(timeout_at=now + timedelta(days=1))
+    reparse = ReparseMetaFactory.create(timeout_at=now + timeout_offset)
     datafile.reparses.add(
         reparse,
         through_defaults={
             "finished": False,
             "success": False,
-            "started_at": now - timedelta(days=1, minutes=1),
+            "started_at": now - started_age,
         },
     )
-    DataFile.objects.filter(pk=datafile.pk).update(
-        state_changed_at=now - timedelta(days=1, minutes=1)
-    )
+    DataFile.objects.filter(pk=datafile.pk).update(state_changed_at=now - started_age)
 
     stale_files = get_stale_lifecycle_files(now=now)
 
-    assert list(stale_files.values_list("pk", flat=True)) == [datafile.pk]
-
-
-@pytest.mark.django_db
-def test_recent_reparse_of_old_file_is_not_stale(stt_user, stt):
-    """Ignore an unfinished reparse before either detection deadline."""
-    now = timezone.now()
-    datafile = make_datafile(
-        stt_user,
-        stt,
-        1,
-        state=SubmissionState.PARSE_STARTED,
-    )
-    set_created_at(datafile, now - timedelta(days=30))
-    make_summary(datafile, DataFileSummary.Status.PENDING)
-    reparse = ReparseMetaFactory.create(timeout_at=now + timedelta(hours=1))
-    datafile.reparses.add(
-        reparse,
-        through_defaults={
-            "finished": False,
-            "success": False,
-            "started_at": now - timedelta(hours=23),
-        },
-    )
-    DataFile.objects.filter(pk=datafile.pk).update(
-        state_changed_at=now - timedelta(hours=23)
-    )
-
-    stale_files = get_stale_lifecycle_files(now=now)
-
-    assert stale_files.count() == 0
-
-
-@pytest.mark.django_db
-def test_timed_out_unfinished_reparse_is_stale(stt_user, stt):
-    """Honor ReparseMeta.timeout_at before the generic lifecycle timeout."""
-    now = timezone.now()
-    datafile = make_datafile(
-        stt_user,
-        stt,
-        1,
-        state=SubmissionState.PARSE_STARTED,
-    )
-    set_created_at(datafile, now - timedelta(hours=1))
-    reparse = ReparseMetaFactory.create(timeout_at=now - timedelta(minutes=1))
-    datafile.reparses.add(
-        reparse,
-        through_defaults={
-            "finished": False,
-            "success": False,
-            "started_at": now - timedelta(hours=1),
-        },
-    )
-
-    stale_files = get_stale_lifecycle_files(now=now)
-
-    assert list(stale_files.values_list("pk", flat=True)) == [datafile.pk]
+    expected_ids = [datafile.pk] if expected_stale else []
+    assert list(stale_files.values_list("pk", flat=True)) == expected_ids
 
 
 @pytest.mark.django_db

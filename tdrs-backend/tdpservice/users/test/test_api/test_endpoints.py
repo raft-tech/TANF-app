@@ -1,235 +1,170 @@
 """Basic User API Endpoint Tests."""
 
-import pytest
-from rest_framework import status
-from tdpservice.users.models import STT
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 
+import pytest
+from rest_framework import status
 
-@pytest.mark.usefixtures("db")
-class UserAPITestsBase:
-    """A base test class for tests that interact with the UserViewSet.
-
-    Provides several fixtures and methods that are commonly used between tests.
-    Intended to simplify creating tests for different user flows.
-    """
-
-    root_url = "/v1/users/"
-
-    @pytest.fixture
-    def user(self):
-        """User instance that will be used to log in to the API client.
-
-        This fixture must be overridden in each child test class.
-        """
-        raise NotImplementedError()
-
-    @pytest.fixture
-    def api_client(self, api_client, user):
-        """Provide an API client that is logged in with the specified user."""
-        api_client.login(username=user.username, password="test_password")
-        return api_client
-
-    @pytest.fixture
-    def profile_data(self):
-        """Provide an generic profile data for users to change in different tests."""
-        return {
-            "first_name": "Test",
-            "last_name": "Test",
-            "stt": "",
-            "groups": [],
-            "is_superuser": False,
-            "is_staff": False,
-            "last_login": None,
-            "access_request": False,
-        }
-
-    def list_users(self, api_client):
-        """List users."""
-        return api_client.get(self.root_url)
-
-    def get_user(self, api_client, user_id):
-        """Get a specific user."""
-        return api_client.get(f"{self.root_url}{user_id}/")
-
-    def request_access(self, api_client, profile_data):
-        """Patch a users access request state."""
-        return api_client.patch(f"{self.root_url}request_access/", profile_data)
-
-    def get_roles(self, api_client):
-        """Get a list of roles."""
-        return api_client.get("/v1/roles/")
+User = get_user_model()
 
 
-class TestUserAPIUnauthenticatedUser(UserAPITestsBase):
-    """Test class to test API endpoints with an un-authenticated user."""
-
-    @pytest.fixture
-    def user(self, data_analyst):
-        """Override the default user with data_analyst for our tests.
-
-        Just filling the requirement here. User not used.
-        """
-        return data_analyst
-
-    @pytest.fixture
-    def api_client(self, api_client, user):
-        """Provide an API client that is not logged in with a specified user."""
-        return api_client
-
-    def test_list_users(self, api_client):
-        """List users, expect 403 with un-authenticated user."""
-        response = self.list_users(api_client)
-        assert response.status_code == status.HTTP_403_FORBIDDEN
-
-    def test_get_user(self, api_client, user):
-        """Get a specific user, expect 403 with un-authenticated user."""
-        response = self.get_user(api_client, user.id)
-        assert response.status_code == status.HTTP_403_FORBIDDEN
-
-    def test_request_access(self, api_client, profile_data):
-        """Request access, expect 403 with un-authenticated user."""
-        response = self.request_access(api_client, profile_data)
-        assert response.status_code == status.HTTP_403_FORBIDDEN
-
-    def test_get_roles(self, api_client):
-        """Get roles, expect 403 with un-authenticated user."""
-        response = self.get_roles(api_client)
-        assert response.status_code == status.HTTP_403_FORBIDDEN
+USERS_URL = "/v1/users/"
+ROLES_URL = "/v1/roles/"
 
 
-class TestUserAPIAuthenticatedUserNoRole(UserAPITestsBase):
-    """Test class to test API endpoints with an authenticated user that has no group."""
-
-    @pytest.fixture
-    def user(self, user):
-        """Override the default user with user with no group for our tests."""
-        return user
-
-    @pytest.fixture
-    def api_client(self, api_client, user):
-        """Provide an API client that is not logged in with a specified user."""
-        api_client.login(username=user.username, password="test_password")
-        return api_client
-
-    def test_list_users(self, api_client):
-        """List users, expect 403 since user has no role."""
-        response = self.list_users(api_client)
-        assert response.status_code == status.HTTP_403_FORBIDDEN
-
-    def test_get_user(self, api_client, user):
-        """Get a specific user, expect 403 since user has no role."""
-        response = self.get_user(api_client, user.id)
-        assert response.status_code == status.HTTP_403_FORBIDDEN
-
-    def test_request_access(self, api_client, user, stt, profile_data):
-        """Request access, expect 200 with profile updated appropriately."""
-        response = self.request_access(api_client, profile_data)
-        assert response.status_code == status.HTTP_200_OK
-        assert response.data["id"] == user.id
-        assert response.data["first_name"] == "Test"
-        assert response.data["last_name"] == "Test"
-        assert response.data["account_approval_status"] == "Access request"
-
-    def test_get_roles(self, api_client):
-        """Get roles, expect 403 with un-authenticated user."""
-        response = self.get_roles(api_client)
-        assert response.status_code == status.HTTP_403_FORBIDDEN
+@pytest.fixture
+def profile_data():
+    """Provide generic profile data for access request tests."""
+    return {
+        "first_name": "Test",
+        "last_name": "Test",
+        "stt": "",
+        "groups": [],
+        "is_superuser": False,
+        "is_staff": False,
+        "last_login": None,
+        "access_request": False,
+    }
 
 
-class TestUserAPIDataAnalystUser(UserAPITestsBase):
-    """Test class to test API endpoints with a data analyst user."""
+def _authenticate(api_client, request, user_fixture):
+    if user_fixture is None:
+        return None
+    acting_user = request.getfixturevalue(user_fixture)
+    api_client.login(username=acting_user.username, password="test_password")
+    return acting_user
 
-    @pytest.fixture
-    def user(self, data_analyst):
-        """Override the default user with data_analyst for our tests."""
-        return data_analyst
 
-    @pytest.fixture
-    def api_client(self, api_client, user):
-        """Provide an API client that is not logged in with a specified user."""
-        api_client.login(username=user.username, password="test_password")
-        return api_client
-
-    def test_list_users(self, api_client, user):
-        """List users, expect 200 with with only one user returned."""
-        response = self.list_users(api_client)
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "user_fixture,expected_status,expected_count",
+    [
+        (None, status.HTTP_403_FORBIDDEN, None),
+        ("user", status.HTTP_403_FORBIDDEN, None),
+        ("data_analyst", status.HTTP_200_OK, 1),
+        ("ofa_system_admin", status.HTTP_200_OK, 1),
+    ],
+)
+def test_list_users_rbac(
+    api_client, request, user_fixture, expected_status, expected_count
+):
+    """Verify /v1/users/ list permissions and scoping by role."""
+    acting_user = _authenticate(api_client, request, user_fixture)
+    response = api_client.get(USERS_URL)
+    assert response.status_code == expected_status
+    if expected_status == status.HTTP_200_OK:
         results = response.data["results"]
-        assert response.status_code == status.HTTP_200_OK
-        assert len(results) == 1
-        assert results[0]["id"] == user.id
-
-    def test_get_user(self, api_client, user):
-        """Get a specific user, expect 200."""
-        response = self.get_user(api_client, user.id)
-        assert response.status_code == status.HTTP_200_OK
-        assert response.data["id"] == user.id
-
-    def test_get_other_user(self, api_client, ofa_admin):
-        """Get a specific user, expect 403 since the logged in user is not an admin."""
-        response = self.get_user(api_client, ofa_admin.id)
-        assert response.status_code == status.HTTP_403_FORBIDDEN
-
-    def test_request_access(self, api_client, user, profile_data):
-        """Request access, expect 200 with profile updated appropriately."""
-
-        profile_data["stt"] = STT.objects.first().id
-        response = self.request_access(api_client, profile_data)
-        assert response.status_code == status.HTTP_200_OK
-        assert response.data["id"] == user.id
-        assert response.data["first_name"] == "Test"
-        assert response.data["last_name"] == "Test"
-        assert response.data["account_approval_status"] == "Access request"
-
-    def test_get_roles(self, api_client):
-        """Get roles, expect 200."""
-        response = self.get_roles(api_client)
-        assert response.status_code == status.HTTP_403_FORBIDDEN
+        if user_fixture == "data_analyst":
+            assert len(results) == expected_count
+            assert results[0]["id"] == acting_user.id
+        else:
+            assert len(results) == User.objects.count()
 
 
-class TestUserAPIAdminUser(UserAPITestsBase):
-    """Test class to test API endpoints with an admin user."""
+@pytest.mark.django_db
+def test_list_users_admin_sees_all_users(api_client, ofa_system_admin, data_analyst):
+    """OFA System Admin sees all users in /v1/users/ list."""
+    api_client.login(username=ofa_system_admin.username, password="test_password")
+    response = api_client.get(USERS_URL)
+    assert response.status_code == status.HTTP_200_OK
+    returned_ids = {u["id"] for u in response.data["results"]}
+    assert {ofa_system_admin.id, data_analyst.id}.issubset(returned_ids)
+    assert len(response.data["results"]) == User.objects.count()
 
-    @pytest.fixture
-    def user(self, ofa_system_admin, stt):
-        """Override the default user with ofa_system_admin for our tests."""
-        return ofa_system_admin
 
-    @pytest.fixture
-    def api_client(self, api_client, user):
-        """Provide an API client that is not logged in with a specified user."""
-        api_client.login(username=user.username, password="test_password")
-        return api_client
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "user_fixture,expected_status",
+    [
+        (None, status.HTTP_403_FORBIDDEN),
+        ("user", status.HTTP_403_FORBIDDEN),
+        ("data_analyst", status.HTTP_200_OK),
+        ("ofa_system_admin", status.HTTP_200_OK),
+    ],
+)
+def test_get_own_user_rbac(
+    api_client, request, data_analyst, user_fixture, expected_status
+):
+    """Verify /v1/users/<id>/ retrieve permissions for self or unauthenticated."""
+    acting_user = _authenticate(api_client, request, user_fixture)
+    target = acting_user or data_analyst
+    response = api_client.get(f"{USERS_URL}{target.id}/")
+    assert response.status_code == expected_status
+    if expected_status == status.HTTP_200_OK:
+        assert response.data["id"] == target.id
+        assert response.data["username"] == target.username
 
-    def test_list_users(self, api_client, user):
-        """List users, expect 200 with all users returned."""
-        response = self.list_users(api_client)
-        results = response.data["results"]
-        assert response.status_code == status.HTTP_200_OK
-        assert len(results) == 2
 
-    def test_get_user(self, api_client, user):
-        """Get a specific user, expect 200 and ability to get any user."""
-        response = self.get_user(api_client, user.id)
-        assert response.status_code == status.HTTP_200_OK
-        assert response.data["id"] == user.id
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "user_fixture,target_fixture,expected_status",
+    [
+        ("data_analyst", "ofa_admin", status.HTTP_403_FORBIDDEN),
+        ("ofa_system_admin", "data_analyst", status.HTTP_200_OK),
+    ],
+)
+def test_get_other_user_rbac(
+    api_client, request, user_fixture, target_fixture, expected_status
+):
+    """Non-admins cannot retrieve other users; admins can."""
+    acting_user = _authenticate(api_client, request, user_fixture)
+    target = request.getfixturevalue(target_fixture)
+    response = api_client.get(f"{USERS_URL}{target.id}/")
+    assert response.status_code == expected_status
+    if expected_status == status.HTTP_200_OK:
+        assert response.data["id"] == target.id
+        assert response.data["id"] != acting_user.id
 
-    def test_get_other_user(self, api_client, user, data_analyst):
-        """Get a specific user, expect 403 since the logged in user is not an admin."""
-        response = self.get_user(api_client, data_analyst.id)
-        assert response.status_code == status.HTTP_200_OK
-        assert response.data["id"] == data_analyst.id
-        assert response.data["id"] != user.id
 
-    def test_request_access(self, api_client, stt, profile_data):
-        """Request access, expect 200 with profile updated appropriately."""
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "user_fixture,expected_status",
+    [
+        (None, status.HTTP_403_FORBIDDEN),
+        ("user", status.HTTP_200_OK),
+        ("data_analyst", status.HTTP_200_OK),
+    ],
+)
+def test_request_access_rbac(
+    api_client, request, stt, profile_data, user_fixture, expected_status
+):
+    """Verify /v1/users/request_access/ permissions and profile update."""
+    acting_user = _authenticate(api_client, request, user_fixture)
+    if user_fixture == "data_analyst":
         profile_data["stt"] = stt.id
-        with pytest.raises(ValidationError):
-            response = self.request_access(api_client, profile_data)
-            assert response.status_code == status.HTTP_200_OK
-            assert response.data[0] == "Users other than Regional Staff, Developers, Data Analysts do not get assigned a location"
+    response = api_client.patch(f"{USERS_URL}request_access/", profile_data)
+    assert response.status_code == expected_status
+    if expected_status == status.HTTP_200_OK:
+        assert response.data["id"] == acting_user.id
+        assert response.data["first_name"] == "Test"
+        assert response.data["last_name"] == "Test"
+        assert response.data["account_approval_status"] == "Access request"
 
-    def test_get_roles(self, api_client):
-        """Get roles, expect 200."""
-        response = self.get_roles(api_client)
-        assert response.status_code == status.HTTP_200_OK
+
+@pytest.mark.django_db
+def test_request_access_rejects_stt_for_admin_role(
+    api_client, ofa_system_admin, stt, profile_data
+):
+    """Admins cannot be assigned an STT via request_access."""
+    api_client.login(username=ofa_system_admin.username, password="test_password")
+    profile_data["stt"] = stt.id
+    with pytest.raises(ValidationError):
+        api_client.patch(f"{USERS_URL}request_access/", profile_data)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "user_fixture,expected_status",
+    [
+        (None, status.HTTP_403_FORBIDDEN),
+        ("user", status.HTTP_403_FORBIDDEN),
+        ("data_analyst", status.HTTP_403_FORBIDDEN),
+        ("ofa_system_admin", status.HTTP_200_OK),
+    ],
+)
+def test_get_roles_rbac(api_client, request, user_fixture, expected_status):
+    """Verify /v1/roles/ list permissions by role."""
+    _authenticate(api_client, request, user_fixture)
+    response = api_client.get(ROLES_URL)
+    assert response.status_code == expected_status
