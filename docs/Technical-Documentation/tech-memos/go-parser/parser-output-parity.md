@@ -121,6 +121,71 @@ A completed report is printed before exit 1/2; diagnostics go to stderr. Input/o
 - `--max-differences 100` limits retained detail per file, not records checked or discrepancy totals. Zero hides details, not failures. Check `details_truncated`.
 - Values, filenames/keys, messages, and nested sensitive payloads are redacted by default. `--show-values` warns on stderr and is only for approved local data. Do not publish sensitive reports, parser logs, or screenshots.
 
+### Known-Differences JSON Policies
+
+`--known-differences` means: "We reviewed this specific parser-error difference and accept it within these limits." It does not change either parser, skip an entire error category, or approve differences automatically. The file is a JSON **array of rules**; `[]` enables no allowances. Every rule must contain exactly the eight fields below; missing/unknown fields and duplicate rule IDs are rejected.
+
+For example, suppose both parsers report the same error, but Python stores `column_number` as `"1"` while Go stores it as `null`. A policy for an approved difference could look like:
+
+```json
+[
+  {
+    "rule_id": "ssn_column_representation",
+    "rationale": "The team accepts the different column representation for this error.",
+    "reference": "REPLACE_WITH_ACTUAL_REVIEW_REFERENCE",
+    "program": "TAN",
+    "section": 1,
+    "python": {
+      "error_type": "3",
+      "error_message": "Synthetic invalid SSN",
+      "field_name": "SSN",
+      "column_number": "1"
+    },
+    "go": {
+      "error_type": "3",
+      "error_message": "Synthetic invalid SSN",
+      "field_name": "SSN",
+      "column_number": null
+    },
+    "max_occurrences": 1
+  }
+]
+```
+
+**This is a synthetic schema example, not an approved policy for a real discrepancy.** Replace the signatures with actual reviewed error properties and supply a genuine decision reference before operational use. The command requires nonempty rationale/reference text but does not independently verify approval.
+
+| Required rule field | Meaning and constraints |
+| --- | --- |
+| `rule_id` | Unique identifier shown when the rule is used. Must match `[a-z][a-z0-9_-]{0,63}`. |
+| `rationale` | Nonempty explanation of why the difference is acceptable. |
+| `reference` | Nonempty reference to the review or documented decision. |
+| `program` | Must be the stored program code `"TAN"`, not `"TANF"`. |
+| `section` | Must be the integer `1`. |
+| `python` | Python error selector, or `null` for a Go-only allowance. |
+| `go` | Go error selector, or `null` for a Python-only allowance. Both selectors cannot be `null`. |
+| `max_occurrences` | Positive integer budget **per rule, per submission**, not per batch. A paired match consumes one occurrence, not two. |
+
+Each non-null selector must include `error_type`, `error_message`, and `field_name`:
+
+- `error_type` must be a string category: `"1"`, `"2"`, `"3"`, `"4"`, or `"7"`.
+- `error_message` must be an exact string; `field_name` must be a string or `null`.
+- Optional selector fields are `row_number`, `column_number`, `item_number`, `rpt_month_year`, `case_number`, `fields_json`, and `values_json`. Other selector keys are rejected.
+- Values match literally with their types: `null`, `""`, `0`, and `"0"` are different. JSON object key order does not matter, but array order and missing versus null members do. There are no wildcards or regular expressions.
+
+**How matching works:** exact errors are matched first and consume no policy budget. For a paired rule, any changed property must be explicitly selected on **both** sides. All other context must match, including record association; source row, case number, reporting month, and error category cannot be relaxed even by selecting different values. In the example, only `column_number` may differ. A changed message or JSON payload would remain unexpected.
+
+With `max_occurrences: 1`, one qualifying pair is accepted in each submission. If a submission has two qualifying pairs, the second remains unexpected unless another applicable rule explicitly accepts it. Setting one selector to `null` instead allows bounded residual errors on only the other side; use a narrowly scoped signature to avoid accepting unrelated errors.
+
+For local use, save the example as `tdrs-backend/known-differences.json` (available at `/tdpapp/known-differences.json` with the standard backend source mount), then run:
+
+```bash
+task backend-exec CMD="compare_parser_outputs --datafile-id 123 --known-differences /tdpapp/known-differences.json"
+```
+
+The path must be readable **inside the backend container**. No example policy is installed or enabled by this guide. Keep sensitive policy contents out of source control and shared reports.
+
+Accepted occurrences remain visible in `accepted_rule_counts` and, when retained by the detail limit, `accepted_error_difference` details. A complete report containing only exact matches and accepted error differences exits `0`; the affected file's outcome is `accepted_error_differences`, not `exact_parity`. Unapproved or over-budget differences still fail. Policies cannot suppress identity/readiness failures, summary differences, record-count differences, or record-value differences.
+
 ## Safety And Review Limits
 
 ### Observed Local Findings (2026-12-09)
