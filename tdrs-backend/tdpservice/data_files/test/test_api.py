@@ -581,6 +581,7 @@ class TestDataFileAPIAsOfaAdmin(DataFileAPITestBase):
         assert data_file.state == SubmissionState.PARSE_FAILED
         assert data_file.current_parse_token is None
 
+    @pytest.mark.s3
     def test_data_file_file_version_increment(
         self, api_client, data_file_data, other_data_file_data, user
     ):

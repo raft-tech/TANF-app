@@ -3,6 +3,8 @@ import pytest
 
 from tdpservice.backends import DataFilesS3Storage, StaticFilesS3Storage
 
+pytestmark = pytest.mark.s3
+
 LOCALSTACK_DUMMY_CREDS = "test"
 LOCALSTACK_REGION_NAME = "us-gov-west-1"
 LOCALSTACK_URL = "http://localstack:4566"
