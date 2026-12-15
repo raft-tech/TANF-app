@@ -74,13 +74,34 @@ def inspect_filesystem(archive: Path) -> dict[str, Any]:
             "directories": directories, "symlinks": symlinks}
 
 
+def require_java_analysis(results: list[dict[str, Any]]) -> None:
+    """Require package-inventory evidence for both applications, even with no findings."""
+    scanned_artifacts = {
+        (package.get("Name"), package.get("FilePath"))
+        for result in results
+        if result.get("Class") == "lang-pkgs" and result.get("Type") == "jar"
+        for package in result.get("Packages", [])
+    }
+    # Trivy can combine all JARs into one result. Match application identities and
+    # their own artifacts, not Keycloak client dependencies bundled in config-cli.
+    required_artifacts = {
+        "Keycloak server": ("org.keycloak:keycloak-quarkus-server-app", "lib/app/keycloak.jar"),
+        "config-cli import tool": ("de.adorsys.keycloak:keycloak-config-cli", "keycloak-config-cli.jar"),
+    }
+    for application, (package_name, relative_path) in required_artifacts.items():
+        if not any(
+            (package_name, f"{directory}/{relative_path}") in scanned_artifacts
+            for directory in ("opt/keycloak", "usr/share/keycloak")
+        ):
+            raise ValueError(f"Java dependency analysis is missing for {application}")
+
+
 def assess(report: dict, image: dict, filesystem: dict, source_directory: Path) -> dict:
     """Only resolve reviewed package/version pairs with all composition checks met."""
     results = report.get("Results", [])
     if not any(result.get("Class") == "os-pkgs" for result in results):
         raise ValueError("OS package analysis is missing")
-    if not any(result.get("Type") == "jar" for result in results):
-        raise ValueError("Java dependency analysis is missing")
+    require_java_analysis(results)
     config = image["Config"]
     contents = filesystem["contents"]
     package_status = contents.get("var/lib/dpkg/status", b"").decode()

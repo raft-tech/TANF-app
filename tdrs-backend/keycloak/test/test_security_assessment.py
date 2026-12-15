@@ -27,7 +27,13 @@ def evidence() -> tuple:
         for cve, package, version in POLICY.RULES
     ]
     report = {"Metadata": {"OS": {"Family": "debian", "Name": "13.7"}}, "Results": [
-        {"Class": "os-pkgs", "Vulnerabilities": vulnerabilities}, {"Type": "jar"},
+        {"Class": "os-pkgs", "Vulnerabilities": vulnerabilities},
+        {"Target": "Java", "Class": "lang-pkgs", "Type": "jar", "Packages": [
+            {"Name": "org.keycloak:keycloak-quarkus-server-app", "Version": "26.8.2",
+             "FilePath": "opt/keycloak/lib/app/keycloak.jar"},
+            {"Name": "de.adorsys.keycloak:keycloak-config-cli", "Version": "6.5.1-tdp-security.1",
+             "FilePath": "opt/keycloak/keycloak-config-cli.jar"},
+        ]},
     ]}
     image = {"Id": "sha256:fixture", "Os": "linux", "Architecture": "arm64", "Config": {
         "User": "65532:65532", "Entrypoint": ["/opt/keycloak/entrypoint.sh"],
@@ -86,6 +92,8 @@ def test_linked_keycloak_layout_requires_trusted_target_and_scripts(
             name.replace("opt/keycloak", "usr/share/keycloak", 1): value
             for name, value in filesystem[group].items()
         }
+    for package in report["Results"][1]["Packages"]:
+        package["FilePath"] = package["FilePath"].replace("opt/keycloak", "usr/share/keycloak", 1)
     filesystem["directories"].update({"usr": (0, 0o755), "usr/share": (0, 0o755)})
     filesystem["symlinks"] = {"opt/keycloak": ("/usr/share/keycloak", 0)}
     if unsafe == "destination":
@@ -211,13 +219,51 @@ def test_cli_retains_raw_report_and_emits_auditable_outputs(
     assert len(json.loads((tmp_path / "vex.json").read_text())["statements"]) == 3
 
 
-@pytest.mark.parametrize("missing", ["os-pkgs", "jar"])
+@pytest.mark.parametrize("missing", ["os-pkgs", "jar", "keycloak-quarkus-server-app", "keycloak-config-cli"])
 def test_missing_analysis_is_an_error(evidence: tuple, missing: str) -> None:
     """Missing scanner coverage must never be interpreted as zero findings."""
     report, image, filesystem = evidence
-    report["Results"] = [r for r in report["Results"] if r.get("Class", r.get("Type")) != missing]
+    report["Results"] = [r for r in report["Results"] if missing not in (r.get("Class"), r.get("Type"))]
+    for result in report["Results"]:
+        if result.get("Type") == "jar":
+            result["Packages"] = [p for p in result["Packages"] if not p["Name"].endswith(f":{missing}")]
     with pytest.raises(ValueError, match="analysis is missing"):
         POLICY.assess(report, image, filesystem, SOURCE)
+
+
+@pytest.mark.parametrize("inventory", [None, [], [{"Name": "example:unrelated", "FilePath": "other.jar"}]])
+def test_java_result_without_application_inventory_is_an_error(evidence: tuple, inventory: list | None) -> None:
+    """A Java result alone cannot prove either required application was analyzed."""
+    report, image, filesystem = evidence
+    java_result = report["Results"][1]
+    java_result.pop("Packages")
+    if inventory is not None:
+        java_result["Packages"] = inventory
+    with pytest.raises(ValueError, match="analysis is missing"):
+        POLICY.assess(report, image, filesystem, SOURCE)
+
+
+@pytest.mark.parametrize("application", [0, 1])
+def test_application_package_from_wrong_artifact_is_an_error(evidence: tuple, application: int) -> None:
+    """Package names from an unrelated or nested import-tool JAR do not prove server coverage."""
+    report, image, filesystem = evidence
+    report["Results"][1]["Packages"][application]["FilePath"] = (
+        "opt/keycloak/keycloak-config-cli.jar/BOOT-INF/lib/unrelated.jar"
+    )
+    with pytest.raises(ValueError, match="analysis is missing"):
+        POLICY.assess(report, image, filesystem, SOURCE)
+
+
+@pytest.mark.parametrize("separate_results", [False, True])
+def test_both_applications_can_share_or_split_java_results(evidence: tuple, separate_results: bool) -> None:
+    """Accept complete package inventories even when neither application has vulnerabilities."""
+    report, image, filesystem = evidence
+    if separate_results:
+        java_result = report["Results"].pop()
+        report["Results"].extend(
+            {**java_result, "Packages": [package]} for package in java_result["Packages"]
+        )
+    assert POLICY.assess(report, image, filesystem, SOURCE)["passed"]
 
 
 @pytest.mark.parametrize("capability", [False, True])
