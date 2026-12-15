@@ -457,7 +457,7 @@ def disable_keycloak_sync(settings):
 def fast_test_settings(settings):
     """Use fast password hashing and disable OpenTelemetry during tests."""
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
-    settings.OTEL_ENABLED = False
+    # settings.OTEL_ENABLED = False
 
 
 @pytest.fixture(autouse=True)
