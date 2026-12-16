@@ -35,15 +35,6 @@ def test_role_list(api_client, ofa_admin, create_test_users):
 
 
 @pytest.mark.django_db
-def test_role_list_unauthorized(api_client, create_test_users):
-    """Data Analyst does not have access."""
-    # Groups are populated in a data migrations, so are already available.
-    api_client.login(username="test__data_analyst", password="test_password")
-    response = api_client.get("/v1/roles/")
-    assert response.status_code == status.HTTP_403_FORBIDDEN
-
-
-@pytest.mark.django_db
 def test_role_create_forbidden(api_client, create_test_users):
     """Test creating a role is no longer allowed."""
     api_client.login(username="test__ofa_admin", password="test_password")

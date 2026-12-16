@@ -126,76 +126,37 @@ class TestSendFeedbackReportAvailableEmail:
         assert len(mail.outbox) == 1
         assert "N/A" in mail.outbox[0].body
 
-    def test_fra_report_type_uses_fra_label_in_subject(self, mock_report_file):
-        """Test that FRA report type produces 'FRA' label in subject and body."""
-        mock_report_file.report_type = "FRA"
-        recipients = ["user@example.com"]
-
-        send_feedback_report_available_email(mock_report_file, recipients)
-
-        assert len(mail.outbox) == 1
-        assert "FRA Feedback Report Available" in mail.outbox[0].subject
-        assert "FRA feedback report" in mail.outbox[0].body
-
-    def test_tribal_tanf_report_type_uses_tribal_tanf_label_in_subject(
-        self, mock_report_file
+    @pytest.mark.parametrize(
+        "report_type,expected_label",
+        [
+            ("TANF_SSP", "TANF/SSP"),
+            ("FRA", "FRA"),
+            ("TRIBAL_TANF", "Tribal TANF"),
+            ("TANF", "TANF/SSP"),
+            (None, "TANF/SSP"),
+        ],
+    )
+    def test_report_type_uses_expected_label_in_subject_body_and_context(
+        self, mock_report_file, mocker, report_type, expected_label
     ):
-        """Test that TRIBAL_TANF report type produces 'Tribal TANF' label in subject and body."""
-        mock_report_file.report_type = "TRIBAL_TANF"
+        """Report type maps to the expected label in email subject, body, and context."""
+        mock_report_file.report_type = report_type
         recipients = ["user@example.com"]
 
         send_feedback_report_available_email(mock_report_file, recipients)
 
         assert len(mail.outbox) == 1
-        assert "Tribal TANF Feedback Report Available" in mail.outbox[0].subject
-        assert "Tribal TANF feedback report" in mail.outbox[0].body
+        assert f"{expected_label} Feedback Report Available" in mail.outbox[0].subject
+        assert f"{expected_label} feedback report" in mail.outbox[0].body
 
-    def test_unknown_report_type_uses_tanf_ssp_label_in_subject(self, mock_report_file):
-        """Test that unknown report types fall back to 'TANF/SSP' label in subject and body."""
-        mock_report_file.report_type = "TANF"
-        recipients = ["user@example.com"]
-
+        mock_email = mocker.patch(
+            "tdpservice.email.helpers.feedback_report.automated_email"
+        )
         send_feedback_report_available_email(mock_report_file, recipients)
 
-        assert len(mail.outbox) == 1
-        assert "TANF/SSP Feedback Report Available" in mail.outbox[0].subject
-        assert "TANF/SSP feedback report" in mail.outbox[0].body
-
-    def test_report_type_none_uses_tanf_ssp_label(self, mock_report_file):
-        """Test that report_type=None defaults to 'TANF/SSP' label."""
-        mock_report_file.report_type = None
-        recipients = ["user@example.com"]
-
-        send_feedback_report_available_email(mock_report_file, recipients)
-
-        assert len(mail.outbox) == 1
-        assert "TANF/SSP Feedback Report Available" in mail.outbox[0].subject
-
-    def test_fra_email_context_includes_report_type(self, mock_report_file):
-        """Test that FRA report type is correctly passed in email context."""
-        mock_report_file.report_type = "FRA"
-        recipients = ["user@example.com"]
-
-        with patch("tdpservice.email.helpers.feedback_report.automated_email") as mock_email:
-            send_feedback_report_available_email(mock_report_file, recipients)
-
-            call_kwargs = mock_email.call_args[1]
-            context = call_kwargs["email_context"]
-            assert context["report_type"] == "FRA"
-            assert context["report_type_label"] == "FRA"
-
-    def test_tribal_tanf_email_context_includes_report_type(self, mock_report_file):
-        """Test that TRIBAL_TANF report type is correctly passed in email context."""
-        mock_report_file.report_type = "TRIBAL_TANF"
-        recipients = ["user@example.com"]
-
-        with patch("tdpservice.email.helpers.feedback_report.automated_email") as mock_email:
-            send_feedback_report_available_email(mock_report_file, recipients)
-
-            call_kwargs = mock_email.call_args[1]
-            context = call_kwargs["email_context"]
-            assert context["report_type"] == "TRIBAL_TANF"
-            assert context["report_type_label"] == "Tribal TANF"
+        context = mock_email.call_args[1]["email_context"]
+        assert context["report_type"] == report_type
+        assert context["report_type_label"] == expected_label
 
     def test_email_with_notes_includes_notes_in_context_and_text_message(
         self, mock_report_file

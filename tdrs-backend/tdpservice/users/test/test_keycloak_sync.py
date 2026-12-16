@@ -214,10 +214,14 @@ def test_django_to_kc_group_mapping_complete():
 # --- Signal handler tests ---
 
 
-@patch("tdpservice.users.keycloak_sync._get_client")
+@pytest.mark.parametrize("explicit_disable", [False, True])
 @pytest.mark.django_db
-def test_post_save_signal_noop_by_default_in_tests(mock_get_client):
-    """Test default pytest settings disable live Keycloak sync."""
+def test_post_save_signal_noop_when_disabled(mocker, settings, explicit_disable):
+    """Test saving a user does not trigger Keycloak sync by default or when disabled."""
+    if explicit_disable:
+        settings.KEYCLOAK_SYNC_ENABLED = False
+    mock_get_client = mocker.patch("tdpservice.users.keycloak_sync._get_client")
+
     user = UserFactory.create()
     user.first_name = "Updated"
     user.save()
@@ -226,30 +230,20 @@ def test_post_save_signal_noop_by_default_in_tests(mock_get_client):
 
 
 @override_settings(KEYCLOAK_SYNC_ENABLED=True)
-@patch("tdpservice.users.keycloak_sync._get_client")
 @pytest.mark.django_db
-def test_post_save_signal_calls_sync_user(mock_get_client):
+def test_post_save_signal_calls_sync_user(mocker):
     """Test that saving a user triggers sync_user when enabled."""
     mock_client = MagicMock()
-    mock_get_client.return_value = mock_client
+    mock_get_client = mocker.patch(
+        "tdpservice.users.keycloak_sync._get_client", return_value=mock_client
+    )
 
     user = UserFactory.create()
     user.first_name = "Updated"
     user.save()
 
+    mock_get_client.assert_called()
     mock_client.sync_user.assert_called()
-
-
-@override_settings(KEYCLOAK_SYNC_ENABLED=False)
-@patch("tdpservice.users.keycloak_sync._get_client")
-@pytest.mark.django_db
-def test_post_save_signal_noop_when_disabled(mock_get_client):
-    """Test that saving a user does NOT trigger sync when disabled."""
-    user = UserFactory.create()
-    user.first_name = "Updated"
-    user.save()
-
-    mock_get_client.assert_not_called()
 
 
 @override_settings(KEYCLOAK_SYNC_ENABLED=True)
