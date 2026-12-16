@@ -457,6 +457,11 @@ def disable_keycloak_sync(settings):
 def fast_test_settings(settings):
     """Use fast password hashing and disable OpenTelemetry during tests."""
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+    """
+    OpenTelemetry tracing starts when Django’s WSGI app loads. Even though this project
+    DOES use WSGI, these tests use Django’s test client, which skips that startup step,
+    so this setting currently has no effect here. That could change, so leaving it in.
+    """
     # settings.OTEL_ENABLED = False
 
 
