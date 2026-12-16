@@ -74,7 +74,7 @@ def test_user_with_fra_access(client, ofa_system_admin):
     ofa_system_admin.save()
 
     client = Client()
-    client.login(username=ofa_system_admin.username, password="test_password")
+    client.force_login(ofa_system_admin)
 
     datafile = DataFileFactory()
     datafile.section = Section.objects.get(
@@ -96,7 +96,7 @@ def test_user_without_fra_access(client, data_analyst):
     data_analyst.save()
 
     client = Client()
-    client.login(username=data_analyst.username, password="test_password")
+    client.force_login(data_analyst)
 
     datafile = DataFileFactory()
     datafile.section = Section.objects.get(
