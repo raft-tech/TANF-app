@@ -11,10 +11,14 @@ check_runtime_security() {
                 [[ "$real" =~ ^[1-9][0-9]*$ && "$real" == "$effective" &&
                     "$real" == "$saved" && "$real" == "$filesystem" && -z "$extra" ]] || return 1
                 seen=$((seen | 1)) ;;
-            CapInh:|CapPrm:|CapEff:|CapAmb:)
+            CapInh:)
+                # Cloud.gov supplies an inheritable set even without usable privileges.
+                # It requires file capabilities to grant privileges; image assessment forbids those.
+                [[ "$value" =~ ^[[:xdigit:]]+$ ]] || return 1
+                seen=$((seen | 2)) ;;
+            CapPrm:|CapEff:|CapAmb:)
                 [[ "$value" =~ ^0+$ ]] || return 1
                 case "$field" in
-                    CapInh:) seen=$((seen | 2)) ;;
                     CapPrm:) seen=$((seen | 4)) ;;
                     CapEff:) seen=$((seen | 8)) ;;
                     CapAmb:) seen=$((seen | 16)) ;;
@@ -27,7 +31,7 @@ check_runtime_security() {
 require_runtime_security() {
     # ACL pathname operations must never run with privileges over another UID.
     if ! check_runtime_security /proc/self/status; then
-        echo 'ERROR: Keycloak requires a non-root UID and no inherited, permitted, effective, or ambient capabilities.' >&2
+        echo 'ERROR: Keycloak requires a non-root UID and no permitted, effective, or ambient capabilities.' >&2
         exit 1
     fi
 }

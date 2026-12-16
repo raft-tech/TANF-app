@@ -30,10 +30,11 @@ RULES = {
         "absent_files": {"setfacl", "getfacl"},
         "absent_packages": {"acl"},
         "justification": "inline_mitigations_already_exist",
-        "reason": ("ACL remains unpatched. The entrypoint rejects root/mismatched UIDs and all usable "
-                   "capability sets before file operations; the image has no set-ID or file-capability "
-                   "escalation helpers. Startup cp uses trusted operator-selected realm paths in protected "
-                   "directories, not request-selected paths; no privileged ACL service is exposed."),
+        "reason": ("ACL remains unpatched. The entrypoint rejects root/mismatched UIDs and nonzero "
+                   "permitted/effective/ambient capabilities before file operations. Inheritable-only "
+                   "capabilities grant no privileges without file capabilities; the image has no set-ID "
+                   "or file-capability escalation helpers. Startup cp uses trusted operator-selected realm paths "
+                   "in protected directories, not request-selected paths; no privileged ACL service is exposed."),
         "reference": "https://security-tracker.debian.org/tracker/CVE-2026-54369",
     },
 }

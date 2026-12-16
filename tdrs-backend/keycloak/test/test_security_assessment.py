@@ -286,16 +286,22 @@ def test_archive_detects_privilege_granting_files(tmp_path: Path, capability: bo
     ("Uid", "malformed", 1),
     ("CapEff", "0000000000000001", 1),
     ("CapPrm", "0000000000000001", 1),
-    ("CapInh", "0000000000000001", 1),
+    ("CapInh", "0000000000000000", 0),
+    ("CapInh", "00000000a80425fb", 0),
+    ("CapInh", "0000000000000001", 0),
+    ("CapInh", "not-hex", 1),
     ("CapAmb", "0000000000000001", 1),
+    ("CapInh", "missing", 1),
+    ("CapPrm", "missing", 1),
     ("CapEff", "missing", 1),
+    ("CapAmb", "missing", 1),
 ])
 def test_guard_rejects_privileged_or_incomplete_status(
     tmp_path: Path, field: str, value: str, expected: int,
 ) -> None:
-    """Require complete nonprivileged kernel status, including saved UID."""
-    fields = {"Uid": "65532\t65532\t65532\t65532", **{
-        name: "0000000000000000" for name in ("CapEff", "CapPrm", "CapInh", "CapAmb")
+    """Accept Cloud.gov's inheritable-only set but reject usable privileges or missing evidence."""
+    fields = {"Uid": "65532\t65532\t65532\t65532", "CapInh": "00000000a80425fb", **{
+        name: "0000000000000000" for name in ("CapEff", "CapPrm", "CapAmb")
     }}
     fields[field] = value
     if value == "missing":

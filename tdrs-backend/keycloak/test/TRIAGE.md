@@ -12,7 +12,7 @@ the three OS libraries has been patched or silently removed from inventory.
 | --- | --- | --- |
 | CVE-2026-16742 / libsystemd0 | Not affected: vulnerable component absent | No systemd-homed/homework anywhere in the exported filesystem and no installed systemd-homed package. The flaw is in that service, not libsystemd0. |
 | CVE-2025-69720 / libtinfo6 | Not affected: vulnerable component absent | No infocmp anywhere in the exported filesystem and no installed ncurses-bin package. The flaw is in progs/infocmp.c, not libtinfo6. |
-| CVE-2026-54369 / libacl1 | Not affected in the supported startup path: enforced mitigation | A new entrypoint guard runs before all file operations. It rejects UID 0, differing real/effective/saved/filesystem UIDs, and nonzero inherited/permitted/effective/ambient capability sets. The complete shipped filesystem must have no set-ID files or file-capability attributes, and no setfacl/getfacl utilities or acl package. |
+| CVE-2026-54369 / libacl1 | Not affected in the supported startup path: enforced mitigation | An entrypoint guard runs before all file operations. It rejects UID 0, differing real/effective/saved/filesystem UIDs, and nonzero permitted/effective/ambient capability sets. An inheritable-only set is allowed only under the image policy's prohibition on set-ID files and file-capability attributes. The complete shipped filesystem must also have no setfacl/getfacl utilities or acl package. |
 
 ACL's package remains vulnerable in general. The escalation needs a caller with
 authority the attacker does not have. **Non-root alone is not proof:** a daemon
@@ -25,10 +25,13 @@ data, and import directories to be root/default-user-owned and not group/world
 writable. Trusted path selection plus the enforced privilege restrictions and
 absence of escalation helpers support the scoped determination, not UID alone.
 `check-runtime-security.sh` reads the calling shell's kernel `/proc/self/status`
-using Bash builtins. The normal capability **bounding** set is not a usable
-capability set and need not be zero; escalation helpers that could acquire its
-capabilities are forbidden by the filesystem assessment. Normal startup and its
-children run without root credentials or usable capabilities.
+using Bash builtins. Neither the capability **inheritable** nor **bounding** set
+grants usable privileges by itself, so those sets need not be zero. Acquiring
+privileges through executable files is prevented by the filesystem assessment's
+prohibition on set-ID files and file-capability attributes. The guard still
+requires a present, well-formed inheritable field and zero permitted, effective,
+and ambient sets. See the [Linux capability transformation rules](https://man7.org/linux/man-pages/man7/capabilities.7.html).
+Normal startup and its children run without root credentials or usable capabilities.
 
 Scope: the shipped image with its default entrypoint/user and trusted realm
 configuration. Overriding the entrypoint, using privileged/root execution,

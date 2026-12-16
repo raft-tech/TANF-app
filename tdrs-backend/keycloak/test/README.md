@@ -107,6 +107,30 @@ Review coverage in each report: unmanaged baseline binaries may not be
 identified by package scanning, so baseline counts are not exhaustive.
 No release acceptance can be inferred from DHI branding or a successful build.
 
+## Cloud.gov inheritable-capability compatibility — 2026-12-16
+
+The deployed AMD64 image (`sha256:1b35e22c619dd3723820ee1e77840a92e1b496c6c1fb6a39d4403a69cc9a9066`)
+crashed at the runtime guard before Keycloak started. An explicitly authorized,
+read-only diagnostic task, `kc-security-diagnostic-20261216` (task 18 on
+`keycloak-dev`), reproduced the guard failure with all four UIDs equal to 65532,
+`CapInh=00000000a80425fb`, and zero `CapPrm`, `CapEff`, and `CapAmb`.
+
+The guard now distinguishes an inheritable-only set from usable privileges.
+It still rejects root/mismatched UIDs, malformed/missing required fields, and
+nonzero permitted/effective/ambient sets. The image assessment still forbids
+set-ID files and file-capability attributes; without these escalation paths,
+an inheritable-only set cannot grant privileges. The ACL rationale is updated
+in [TRIAGE.md](TRIAGE.md), without broadening CVE/package/version scopes.
+
+The captured status reproduces the old rejection in unit tests. After the fix,
+all **75 focused tests pass, 0 failed/skipped**, with Flake8, ShellCheck, and Bash
+syntax checks passing. Tests ran on the host in an isolated Python environment
+because Colima was stopped; output is in `results/cloudgov-inheritable-after.log`.
+
+This source fix requires a new image build, scan, publication, and dev deployment.
+The old published image is unchanged, and successful Cloud.gov startup/import
+and frontend login/logout are not yet established.
+
 ## Latest applicability-enforced candidates — 2026-12-11
 
 Keycloak **26.8.2**, Temurin **21.0.13.1+2-LTS**, nginx **1.30.6**, jq **1.8.2**,
