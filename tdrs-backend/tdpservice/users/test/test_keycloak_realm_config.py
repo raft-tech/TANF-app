@@ -117,7 +117,13 @@ def test_admin_realm_configs_are_dedicated_to_admin_frontend():
 
         assert realm["realm"] == "tdp-admin"
         assert client_ids == ["tdp-admin"]
-        assert scope_names == ["openid", "email", "profile", "tdp-user-attributes"]
+        assert scope_names == [
+            "openid",
+            "email",
+            "profile",
+            "tdp-user-attributes",
+            "kc-admin-api",
+        ]
         assert admin_client["serviceAccountsEnabled"] is True
         assert realm["users"] == [
             {
@@ -163,10 +169,9 @@ def test_dev_local_config_includes_hosted_and_local_urls():
     for admin_frontend_url in DEV_ADMIN_FRONTEND_URLS:
         assert f"{admin_frontend_url}/*" in admin_client["redirectUris"]
         assert admin_frontend_url in admin_client["webOrigins"]
-        assert (
-            f"{admin_frontend_url}/*"
-            in admin_client["attributes"]["post.logout.redirect.uris"].split("##")
-        )
+        assert f"{admin_frontend_url}/*" in admin_client["attributes"][
+            "post.logout.redirect.uris"
+        ].split("##")
     assert "http://localhost:8989/*" in admin_client["redirectUris"]
     assert grafana_client["attributes"]["post.logout.redirect.uris"] == (
         "https://grafana.tanfdata.acf.hhs.gov/*##http://localhost:9400/*"
@@ -182,10 +187,9 @@ def test_cloudgov_dev_admin_frontend_default_matches_keycloak_allow_list():
     assert admin_frontend_url in DEV_ADMIN_FRONTEND_URLS
     assert f"{admin_frontend_url}/*" in admin_client["redirectUris"]
     assert admin_frontend_url in admin_client["webOrigins"]
-    assert (
-        f"{admin_frontend_url}/*"
-        in admin_client["attributes"]["post.logout.redirect.uris"].split("##")
-    )
+    assert f"{admin_frontend_url}/*" in admin_client["attributes"][
+        "post.logout.redirect.uris"
+    ].split("##")
 
 
 def test_staging_config_excludes_local_urls():
@@ -229,6 +233,54 @@ def test_prod_config_excludes_local_urls():
     assert grafana_client["redirectUris"] == [
         "https://grafana.tanfdata.acf.hhs.gov/login/generic_oauth"
     ]
+
+
+def test_sync_clients_include_admin_api_scope() -> None:
+    """Sync tokens need the Admin API URL audience and explicit scope."""
+    for paths, client_id in (
+        (REALM_CONFIG_PATHS, "tdp-django"),
+        (ADMIN_REALM_CONFIG_PATHS, "tdp-admin"),
+    ):
+        for env_name in ("local", "staging", "prod"):
+            realm = load_json(paths[env_name])
+            client = get_client(realm, client_id)
+            assert "kc-admin-api" in client["defaultClientScopes"]
+            scope = get_client_scope(realm, "kc-admin-api")
+            assert scope["protocol"] == "openid-connect"
+            assert scope["attributes"]["include.in.token.scope"] == "true"
+            audience_mapper = next(
+                mapper
+                for mapper in scope["protocolMappers"]
+                if mapper["protocolMapper"] == "oidc-admin-api-audience-mapper"
+            )
+            assert audience_mapper["config"]["access.token.claim"] == "true"
+
+            for other_client in realm["clients"]:
+                if other_client["clientId"] != client_id:
+                    assert "kc-admin-api" not in other_client["defaultClientScopes"]
+
+
+def test_sync_clients_include_assigned_management_roles() -> None:
+    """Sync tokens must carry the service account's management permissions."""
+    for paths, client_id in (
+        (REALM_CONFIG_PATHS, "tdp-django"),
+        (ADMIN_REALM_CONFIG_PATHS, "tdp-admin"),
+    ):
+        for env_name in ("local", "staging", "prod"):
+            realm = load_json(paths[env_name])
+            client = get_client(realm, client_id)
+            role_mapper = next(
+                mapper
+                for mapper in client["protocolMappers"]
+                if mapper["protocolMapper"] == "oidc-usermodel-client-role-mapper"
+            )
+            config = role_mapper["config"]
+            assert config["usermodel.clientRoleMapping.clientId"] == "realm-management"
+            assert config["claim.name"] == "resource_access.realm-management.roles"
+            assert config["multivalued"] == "true"
+            assert config["jsonType.label"] == "String"
+            assert config["access.token.claim"] == "true"
+            assert config["id.token.claim"] == "false"
 
 
 def test_all_realm_configs_include_tdp_api_audience_scope():
@@ -324,7 +376,7 @@ def test_select_realm_config_copies_standard_and_admin_realms(tmp_path):
 
 def test_config_cli_imports_all_selected_realm_configs():
     """Config-cli should import the staged standard and admin realm JSON files."""
-    assert 'IMPORT_FILES_LOCATIONS:-/opt/keycloak/data/import/*.json' in (
+    assert "IMPORT_FILES_LOCATIONS:-/opt/keycloak/data/import/*.json" in (
         ENTRYPOINT_PATH.read_text()
     )
 
