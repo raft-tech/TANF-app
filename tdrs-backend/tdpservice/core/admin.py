@@ -106,6 +106,14 @@ class FeatureFlagAdminForm(ModelForm):
 
         model = FeatureFlag
         fields = "__all__"
+        help_texts = {
+            "config": (
+                "To close an FRA fiscal year, leave it in activeYears and add an entry to "
+                'scheduledRemovals with "configKey": "activeYears", "values": [2025], '
+                '"localDateTime": "2026-12-01T00:00:00", and "timeZone": "America/New_York". '
+                "Use midnight at the start of the day after the published last day."
+            )
+        }
         widgets = {
             "config": JSONEditorWidget(
                 options={"mode": "code", "modes": ["code", "tree"], "search": True}
