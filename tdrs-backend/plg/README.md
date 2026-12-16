@@ -76,6 +76,184 @@ amtool config routes test --config.file=alertmanager/alertmanager.yml --verify.r
   alertname=KnowledgeCenterCheckFailed env=staging severity=WARNING
 ```
 
+## Celery exporter and alert rollout
+
+The Cloud.gov Celery app builds the exporter from `tdpservice/celery_exporter.py`
+with the app's Python version and `Pipfile.lock`. It uses the Celery broker
+database for that environment and verifies the Redis certificate and hostname
+with the container's trusted CA store. The launcher starts serving port 9808
+after subscribing to task events and taking its first broker sample. It refreshes
+queue metrics every 15 seconds, exits if sampling stalls for 45 seconds, and
+restarts after a 10-second delay. The logs report readiness and failure categories
+without the broker URL or event payloads.
+
+The expected queues are the worker's `CELERY_WORKER_QUEUES` list when set,
+otherwise `CELERY_TASK_DEFAULT_QUEUE` (the app suffix in Cloud.gov and `celery`
+locally), plus `CELERY_LIFECYCLE_QUEUE` (default `lifecycle`). The Go parser has
+its own monitoring. A successful sample publishes a count for every expected
+queue, including idle queues and queues with zero responding workers.
+
+| Alert | Firing condition | Repeat interval |
+| --- | --- | --- |
+| `CeleryExporterUnavailable` | Prometheus cannot scrape the exporter for 2 minutes | 1 hour in TDP Dev Alerts |
+| `CeleryWorkerDown` | A successful scrape reports zero responding workers on an expected queue for 10 minutes | 1 hour in TDP Dev Alerts |
+| `CeleryWorkerMetricsMissing` | Scrapes succeed for 5 minutes with no expected queues or with a missing count for an expected queue | 1 hour in TDP Dev Alerts |
+| `LowScrapeAvailability24h` | The fraction of successful scrapes over the preceding 24 hours stays below 95% for 30 minutes | 48 hours in TDP Dev Alerts and dev email |
+
+Production Celery outages have `ERROR` severity and follow the existing admin
+email, OFA Mattermost, and dev email routes with five-minute reminders. The
+30-second initial group wait and resolved notifications apply to the new routes.
+The 24-hour warning can remain active after scrapes recover until earlier failed
+scrapes age out. After a Prometheus push, check how much history is available to
+the rule. The Cloud.gov Prometheus app stores its rule-evaluation history on
+ephemeral disk, and a partial window can fall below 95% sooner.
+
+### Before rollout
+
+For each affected environment, correlate evidence at the same UTC timestamp.
+Use the production space to forward the internal Prometheus API over SSH.
+
+```bash
+cf target -o hhs-acf-ofa -s tanf-prod
+cf ssh prometheus -N -L 127.0.0.1:19090:127.0.0.1:8080
+```
+
+Use another terminal with the corresponding job name.
+
+```bash
+job=tdp-celery-develop
+curl -fsS 'http://127.0.0.1:19090/api/v1/targets?state=active' |
+  jq --arg job "$job" '.data.activeTargets[] | select(.labels.job == $job) |
+    {labels, health, lastError, lastScrape}'
+curl -fsSG http://127.0.0.1:19090/api/v1/query \
+  --data-urlencode "query=ALERTS{job=\"$job\",alertstate=\"firing\"}" | jq '.data.result'
+```
+
+In the Celery app's space, record app health, `SENTRY_RELEASE`, the current
+Cloud.gov revision from `cf revisions "$job"` when available, and the exporter
+artifact checksum. Use the shell launcher to load the staged Python environment
+for a separate worker check.
+
+```bash
+cf target -o hhs-acf-ofa -s tanf-staging
+cf app "$job"
+cf revisions "$job"
+cf ssh "$job" -T -c '
+  cd /home/vcap/app || exit 1
+  printf "release=%s\n" "${SENTRY_RELEASE:-unknown}"
+  for file in celery-exporter tdpservice/celery_exporter.py Pipfile.lock; do
+    if [ -f "$file" ]; then sha256sum "$file"; fi
+  done
+  pgrep -f "[c]elery-exporter|[t]dpservice[.]celery_exporter" || true
+'
+cf ssh "$job" -T -c "/tmp/lifecycle/launcher /home/vcap/app 'celery -A tdpservice.settings inspect --timeout=5 ping' '{}'"
+cf ssh "$job" -T -c "/tmp/lifecycle/launcher /home/vcap/app 'celery -A tdpservice.settings inspect --timeout=5 active_queues' '{}'"
+cf logs "$job" --recent |
+  grep -E 'unknown encoding: idna|Celery exporter (ready on port|stopped \(|exited \(status)'
+```
+
+Correlate the process status and worker responses with the recent exporter logs
+and target's `lastError`. Record whether the deployed artifact reproduces
+`unknown encoding: idna` and whether there is a separate TLS, network-policy,
+DNS or scrape issue. Retain only sanitized log lines. Capture the current
+Celery, Prometheus and Alertmanager revisions or source commits before pushing.
+[Cloud.gov SSH documentation](https://docs.cloud.gov/platform/management/using-ssh/).
+
+### Deploy and observe
+
+1. Run the repository's Celery application deploy job with the target
+   environment's usual credentials and variables. The equivalent component-only
+   command from the repository root is shown for `develop`; use the matching
+   space and app arguments for each rollout.
+
+   ```bash
+   cf target -o hhs-acf-ofa -s tanf-staging
+   bash scripts/deploy-backend.sh rolling develop tdp-backend-develop tanf-staging celery
+   ```
+
+   Validate dev and staging against their bound Redis. Forward the app's
+   exporter port and check readiness with
+   `curl -fsS http://127.0.0.1:19808/metrics` after running
+   `cf ssh "$job" -N -L 127.0.0.1:19808:127.0.0.1:9808`. Verify the ready log,
+   expected queue series and positive worker counts. Process a normal test
+   submission in the approved test environment and verify that its Celery
+   received/succeeded counters and runtime samples advance. Compare with worker
+   replies and the Prometheus target's health. Record the new release, exporter
+   and lockfile checksums. Roll out to the remaining configured scrape targets
+   before switching the shared Prometheus rules, which expect the new metrics.
+2. Deploy **Alertmanager** from its component directory in `tanf-prod`. Use
+   the existing deployment secrets for the rendered configuration. Both
+   historical alert names route at the updated cadence during the transition.
+
+   ```bash
+   cf target -o hhs-acf-ofa -s tanf-prod
+   (
+     set -e
+     umask 077
+     cd tdrs-backend/plg/alertmanager
+     test ! -e alertmanager.prod.yml
+     : "${SENDGRID_API_KEY:?}" "${ADMIN_EMAILS:?}" "${DEV_EMAILS:?}" \
+       "${MATTERMOST_WEBHOOK_URL:?}" "${DEV_MATTERMOST_WEBHOOK_URL:?}"
+     trap 'rm -f alertmanager.prod.yml' EXIT
+     yq '
+       .global.smtp_auth_password = strenv(SENDGRID_API_KEY) |
+       .global.slack_api_url = strenv(MATTERMOST_WEBHOOK_URL) |
+       (.receivers[] | select(.name == "admin-team-emails") | .email_configs[0].to) = strenv(ADMIN_EMAILS) |
+       (.receivers[] | select(.name == "dev-team-emails") | .email_configs[0].to) = strenv(DEV_EMAILS) |
+       (.receivers[] | select(.name == "dev-mattermost") | .slack_configs[0].api_url) = strenv(DEV_MATTERMOST_WEBHOOK_URL)
+     ' alertmanager.yml > alertmanager.prod.yml
+     amtool check-config alertmanager.prod.yml
+     cf push alertmanager --no-route -f manifest.yml -t 180 --strategy rolling
+     cf map-route alertmanager apps.internal --hostname alertmanager
+   )
+   ```
+
+3. Deploy **Prometheus** separately, keeping its internal route and port 9808
+   network policies to the Celery apps.
+
+   ```bash
+   cf target -o hhs-acf-ofa -s tanf-prod
+   (
+     set -e
+     cd tdrs-backend/plg/prometheus
+     promtool check config prometheus.yml
+     cf push prometheus --no-route -f manifest.yml -t 180 --strategy rolling
+     cf map-route prometheus apps.internal --hostname prometheus
+   )
+   ```
+
+4. Verify the new Prometheus rules and target health after the push. Compare
+   firing and resolved notifications with the rule states in the lower
+   environments. Track worker replies and task counters during the observation
+   window. Collect at least 24 hours of post-push scrape history before
+   evaluating the historical warning, and confirm the reminder schedule against
+   the deployed Alertmanager configuration and any actual notification history.
+
+### Roll back a component
+
+Use `cf rollback APP --version VERSION` in the app's space when the recorded
+revision is available. Otherwise, use the targeted deploy commands above from
+the recorded source checkout, rendering the previous Alertmanager template
+with the deployment secrets. Roll back the Prometheus rules before restoring a
+Celery release that predates `celery_expected_queue`. Keep the Alertmanager
+configuration compatible with the Prometheus alert names during the transition.
+Verify the restored revision, checksums, target health, worker responses and
+notification routes. A previous Celery release that downloaded the standalone
+asset at startup can reproduce the original exporter failure.
+
+### Run the regression checks
+
+```bash
+bash tdrs-backend/plg/test-alerts.sh
+cd tdrs-backend
+pipenv run python -m pytest plg/test -o addopts=
+```
+
+The alert checks use Prometheus 2.54.1 and Alertmanager 0.27.0 through local
+binaries or Docker. They evaluate rules and routes without delivering
+notifications. The isolated exporter tests use `redis-server` and `openssl`
+on the test host for broker interruptions, process restart and TLS verification.
+
 ## Deploying a Postgres Exporter
 Before deploying a postgres exporter, you need to acquire the AWS RDS database URI for the RDS instance in the environment you are deploying the exporter to.
 
@@ -180,3 +358,43 @@ Grafana is accessible by any frontend app on a private route to users who have t
 Grafana has three roles: `Admin`, `Editor`, and `Viewer`. We have also defined two teams (groups) in Grafana: `OFA` and `Raft` and several users. The teams are how we manage least privilege to Grafana's resources. Upon creation, all users are given one of the base roles. All Raft dev user accounts are given read only access (`Viewer`) to Grafana and OFA has a user account(s) associated with each of the roles. All users who are outside of OFA should always be assigned the `Viewer` role to maintain least privilege. All dashboards in Grafana are viewable by team as opposed to individual users/roles. Dashboard permissions are configured per dashboard and each team is given read only access to the appropriate dashboards. The `ofa-admin` user is the only direct user given access to resources. This account is given exclusive admin rights to all of Grafana.
 
 All Grafana administration is handled under the `Administration` drop down in the hamburger menu which is only accessible to `Admin` users. Users can be created, assigned a role, and then associated with a team. As new dashboards are added to Grafana their permissions need to be configured for least privilege by going to Dashboards-><New Dashboard>->Settings->Permissions. The admin can use other dashboard permission configurations to help finish the configuration.
+
+## Feedback report download metadata in Grafana
+
+DIGIT users can query `public.reports_reportfile` through a PostgreSQL datasource in the **DIGIT** organization using the restricted database login `ofa_digit_sensitive`. This login inherits the `digit_sensitive` role, which receives SELECT access through [`scripts/apply-database-config.sh`](../../scripts/apply-database-config.sh) during database configuration. The grant does not add write privileges, extend the ordinary `read_only` role, or create a dashboard, panel, or database view.
+
+`downloaded_at` records the first qualifying Data Analyst GET download for each report-file version, not the last download or a count of downloads. Repeated downloads preserve that timestamp; HEAD requests and downloads by DIGIT, OFA System Admin, or regional staff do not populate it. Tracking occurs before streaming completes, so it is not confirmation of completed delivery. A null timestamp means no qualifying download was recorded: older records were not backfilled, and tracking can fail without blocking delivery.
+
+All report-file versions are available without an automatic latest-version or successful-upload filter. `COUNT(*)` counts report files, not downloads or distinct jurisdictions. The application's computed `downloaded_count` counts distinct non-null STTs with a recorded timestamp; `total_count` counts all distinct non-null STTs associated with that upload. Duplicate files for an STT are not separate jurisdiction downloads. `user_id` identifies the uploader, not the downloader.
+
+In **Explore**, select the restricted PostgreSQL datasource and switch to **Code** to preview report metadata:
+
+```sql
+SELECT rf.id, rf.source_id, rf.stt_id, stt.name AS stt_name,
+       region.name AS region_name, rf.year, rf.report_type,
+       rf.version, rf.date_extracted_on, rf.downloaded_at
+FROM public.reports_reportfile AS rf
+LEFT JOIN public.stts_stt AS stt ON stt.id = rf.stt_id
+LEFT JOIN public.stts_region AS region ON region.id = stt.region_id
+ORDER BY rf.id DESC
+LIMIT 100;
+```
+
+STT and region tables are already accessible to DIGIT. The LEFT JOINs retain report rows with missing STT or region metadata. `source_id` identifies the upload without requiring access to the ungranted `reports_reportsource` table.
+
+### Verify read-only access
+
+Run these checks using the same DIGIT datasource, not an admin datasource:
+
+```sql
+SELECT current_user AS database_user, current_database() AS database_name;
+
+SELECT p.privilege,
+       has_table_privilege(current_user, 'public.reports_reportfile', p.privilege) AS allowed
+FROM (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'),
+             ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) AS p(privilege);
+```
+
+Expect the database user to be `ofa_digit_sensitive`, connected to the intended application database, with SELECT allowed and all six other privileges denied. Verify the preview returns expected report metadata, including null timestamps; an empty table is valid but does not demonstrate visibility of populated rows. Do not test destructive statements against shared data. If unexpected privileges appear, ask an authorized database owner to investigate existing grants or role memberships rather than assuming this SELECT grant removes them.
+
+For local verification, Grafana is available at `http://localhost:9400`. Compose startup does not apply the deployment role/user grants, and the checked-in datasource templates do not provision a PostgreSQL datasource. Provision the restricted role/login and a datasource with local credentials if needed; do not use production credentials or run the Cloud.gov deployment script locally. Shared-environment deployment or datasource changes require authorization.
