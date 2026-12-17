@@ -14,6 +14,8 @@ This directory contains system and architecture documentation including diagrams
 - [buildpack-changelog.md](./buildpack-changelog.md) : A running log of updates to our Cloud.gov buildpacks in use.
 - [circle-ci-audit-template.md](./circle-ci-audit-template.md) : This is a checklist document used during audits of our continuous integration pipeline tool.
 - [circle-ci.md](./circle-ci.md) : Overview of our CI/CD platform jobs.
+- [cloudgov-identity-transition-plan.md](./cloudgov-identity-transition-plan.md) : Proposed business and operational continuity plan for the March 1, 2027 Cloud.gov identity transition.
+- [cloudgov-identity-transition-research.md](./cloudgov-identity-transition-research.md) : Official-source findings on identity options, service accounts, permissions, and the earlier API retirement dependency.
 - [clamav.md](./clamav.md) : How to access ClamAV from different apps/spaces.
 - [cypress-integration-tests.md](./cypress-integration-tests.md) : Shows how we use Cypress to manage our end to end integration testing.
 - [data-file-downloads.md](./data-file-downloads.md) : Provides an architecture-level view of data file storage and downloading.
