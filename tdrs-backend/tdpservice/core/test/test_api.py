@@ -1,6 +1,7 @@
 """Core API tests."""
 
 import uuid
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 from django.contrib.admin.models import LogEntry
@@ -23,7 +24,7 @@ from tdpservice.data_files.models import DataFile
 def test_write_logs(api_client, ofa_admin):
     """Test endpoint consumption of arbitrary JSON to be logged."""
     user = ofa_admin
-    api_client.login(username=user.username, password="test_password")
+    api_client.force_login(user)
     data = {
         "original_filename": "data_file.txt",
         "quarter": "Q1",
@@ -44,7 +45,7 @@ def test_write_logs(api_client, ofa_admin):
 def test_log_output(api_client, ofa_admin, caplog):
     """Test endpoint's writing of logs to the output."""
     user = ofa_admin
-    api_client.login(username=user.username, password="test_password")
+    api_client.force_login(user)
     data = {
         "original_filename": "data_file.txt",
         "quarter": "Q1",
@@ -65,9 +66,7 @@ def test_log_output(api_client, ofa_admin, caplog):
 @pytest.mark.django_db
 def test_log_entry_creation(api_client, data_file_instance):
     """Test endpoint's creation of LogEntry objects."""
-    api_client.login(
-        username=data_file_instance.user.username, password="test_password"
-    )
+    api_client.force_login(data_file_instance.user)
     data = {
         "original_filename": data_file_instance.original_filename,
         "quarter": data_file_instance.quarter,
@@ -110,7 +109,7 @@ class TestFeatureFlagViewset(TestCase):
         cache.clear()
 
         user = UserFactory.create()
-        self.api_client.login(username=user.username, password="test_password")
+        self.api_client.force_login(user)
 
     def test_existing_list_cache_avoids_lookup(self):
         """Test that no lookup is performed if flags exist in the cache."""
@@ -231,3 +230,46 @@ class TestFeatureFlagViewset(TestCase):
         assert first_flag["rollout_percentage"] == 50
         assert first_flag["enabled"] is True
         assert second_flag["enabled"] is False
+
+    def test_scheduled_config_changes_apply_to_warm_cache(self):
+        """Publish the cutoff before it takes effect and apply it after it is due."""
+        flag = FeatureFlag.objects.create(
+            feature_name="scheduled-years",
+            enabled=True,
+            config={
+                "activeYears": [2025, 2026],
+                "scheduledRemovals": [
+                    {
+                        "configKey": "activeYears",
+                        "values": [2025],
+                        "localDateTime": "2026-12-01T00:00:00",
+                        "timeZone": "America/New_York",
+                    }
+                ],
+            },
+        )
+        url = reverse("feature-flag-detail", args=(flag.feature_name,))
+
+        with patch("tdpservice.core.feature_flag_scheduling.timezone.now") as now:
+            now.return_value = datetime(2026, 12, 1, tzinfo=UTC)
+            before_cutoff = self.api_client.get(url)
+            now.return_value = datetime(2026, 12, 1, 5, tzinfo=UTC)
+            at_cutoff = self.api_client.get(url)
+
+        assert before_cutoff.data["config"] == {
+            "activeYears": [2025, 2026],
+            "scheduledRemovals": [
+                {
+                    "configKey": "activeYears",
+                    "values": [2025],
+                    "effectiveAt": "2026-12-01T05:00:00+00:00",
+                }
+            ],
+        }
+        assert at_cutoff.data["enabled"] is True
+        assert at_cutoff.data["config"] == {
+            "activeYears": [2026],
+            "scheduledRemovals": [],
+        }
+        flag.refresh_from_db()
+        assert flag.config["activeYears"] == [2025, 2026]

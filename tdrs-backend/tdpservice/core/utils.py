@@ -67,6 +67,6 @@ def get_feature_flag(
     """Return a tuple of (enabled, config) for a feature flag if it exists, or a disabled default."""
     try:
         flag = FeatureFlag.objects.get(feature_name=feature_name)
-        return flag.is_enabled(random_value=random_value), flag.config
+        return flag.is_enabled(random_value=random_value), flag.get_effective_config()
     except FeatureFlag.DoesNotExist:
         return False, {}

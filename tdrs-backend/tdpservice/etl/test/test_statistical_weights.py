@@ -12,6 +12,7 @@ from tdpservice.data_files.models import DataFile, Program, Section
 from tdpservice.data_files.test.factories import DataFileFactory
 from tdpservice.etl.models import (
     ETLArtifact,
+    ETLNodeRun,
     ETLPipelineRun,
     ETLQAResult,
     StatisticalWeight,
@@ -22,6 +23,12 @@ from tdpservice.etl.pipelines.base import NodeContext
 from tdpservice.etl.pipelines.sources import SOURCE_DATAFILE_IDS_KEY
 from tdpservice.etl.pipelines.statistical_weights import StatisticalWeightsPipeline
 from tdpservice.etl.runner import PipelineRunFactory
+from tdpservice.etl.test.weights_fixtures import (
+    create_weights_file,
+    mixed_status_weights_data,
+)
+from tdpservice.parsers.models import DataFileSummary
+from tdpservice.parsers.test.factories import DataFileSummaryFactory
 from tdpservice.search_indexes.models.ssp import SSP_M1, SSP_M6, SSP_M7
 from tdpservice.search_indexes.models.tanf import TANF_T1, TANF_T6, TANF_T7
 from tdpservice.search_indexes.models.tribal import (
@@ -32,14 +39,14 @@ from tdpservice.search_indexes.models.tribal import (
 from tdpservice.stts.models import STT
 
 FISCAL_YEAR = 2026
-REPORTING_MONTH = 202501
+REPORTING_MONTH = 202510
 PIPELINE = StatisticalWeightsPipeline()
 TANF_PROGRAM = Program.Code.TANF
 
 
 def _datafile(stt, user, section, version=1, program_type=TANF_PROGRAM):
     """Create a parse-completed DataFile in the weights fiscal year."""
-    return DataFileFactory.create(
+    datafile = DataFileFactory.create(
         stt=stt,
         user=user,
         section=section,
@@ -49,6 +56,8 @@ def _datafile(stt, user, section, version=1, program_type=TANF_PROGRAM):
         version=version,
         state=SubmissionState.PARSE_COMPLETED,
     )
+    DataFileSummaryFactory(datafile=datafile, status=DataFileSummary.Status.ACCEPTED)
+    return datafile
 
 
 def _node_context(pipeline_run):
@@ -540,7 +549,7 @@ def test_notify_weights_run_includes_operational_summary(
 ):
     """Statistical weights notification includes status, row count, QA, and run URL."""
     pipeline_run = _create_pipeline_run()
-    pipeline_run.status = ETLPipelineRun.Status.RUNNING
+    pipeline_run.status = ETLPipelineRun.Status.SUCCEEDED
     pipeline_run.save(update_fields=["status", "updated_at"])
     output = ETLArtifact.objects.create(
         pipeline_run=pipeline_run,
@@ -617,3 +626,284 @@ def test_statistical_weights_notification_routes_through_email_helper(
     assert called_run == pipeline_run
     assert set(recipients) == {ofa_system_admin.email, digit_team.email}
     assert result["notification"] == "sent"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "program", [Program.Code.TANF, Program.Code.SSP, Program.Code.TRIBAL]
+)
+@pytest.mark.parametrize("status_shift", range(3))
+def test_mixed_status_sources_persist_exact_counts_and_candidates(
+    stt, user, program, status_shift
+):
+    """All programs/families use eligible rows and retain frozen IDs and counts."""
+    expected_ids = mixed_status_weights_data(stt, user, program, status_shift)
+    pipeline_run = _create_pipeline_run(program)
+    _execute_node(pipeline_run, "validate_run_sources")
+    pipeline_run.refresh_from_db()
+    assert pipeline_run.metadata[SOURCE_DATAFILE_IDS_KEY] == expected_ids
+
+    for source in PIPELINE.nodes.validate_run_sources.datafile_sources(program):
+        create_weights_file(
+            stt,
+            user,
+            program,
+            source,
+            version=8,
+            status=DataFileSummary.Status.ACCEPTED_WITH_ERRORS,
+            state=SubmissionState.PARSED_WITH_ERRORS,
+        )
+    for node in (
+        "extract_active_family_counts",
+        "extract_aggregate_case_counts",
+        "extract_stratum_case_counts",
+    ):
+        _execute_node(pipeline_run, node)
+
+    pipeline_run.refresh_from_db()
+    assert pipeline_run.metadata[SOURCE_DATAFILE_IDS_KEY] == expected_ids
+    assert set(
+        StatisticalWeightsCaseCount.objects.filter(pipeline_run=pipeline_run).values_list(
+            "count_kind", "stt_code", "reporting_month", "stratum", "count"
+        )
+    ) == {
+        (StatisticalWeightsCaseCount.CountKind.ACTIVE_FAMILY, "55", REPORTING_MONTH, "1", 2),
+        (StatisticalWeightsCaseCount.CountKind.ACTIVE_FAMILY, "55", REPORTING_MONTH, "2", 1),
+        (StatisticalWeightsCaseCount.CountKind.AGGREGATE_CASE, "55", REPORTING_MONTH, "", 12),
+        (StatisticalWeightsCaseCount.CountKind.STRATUM_CASE, "55", REPORTING_MONTH, "1", 8),
+    }
+    candidates = PIPELINE.nodes.publish_weights.build_candidates(
+        _node_context(pipeline_run)
+    )
+    assert [
+        (
+            row.program, row.stt_code, row.reporting_month, row.stratum,
+            row.case_count, row.cases, row.weight,
+        )
+        for row in candidates
+    ] == [
+        (program, "55", REPORTING_MONTH, "1", 2, 8, Decimal("4.0000")),
+        (program, "55", REPORTING_MONTH, "2", 1, 12, Decimal("12.0000")),
+    ]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "program", [Program.Code.TANF, Program.Code.SSP, Program.Code.TRIBAL]
+)
+@pytest.mark.parametrize("family", ["active", "aggregate", "stratum"])
+def test_validate_run_sources_rejects_all_ineligible_family(stt, user, program, family):
+    """Globally empty required families still fail normal source validation."""
+    selected_ids = mixed_status_weights_data(stt, user, program)
+    source = next(
+        source
+        for source in PIPELINE.nodes.validate_run_sources.datafile_sources(program)
+        if source.key == family
+    )
+    DataFileSummary.objects.filter(
+        datafile__section__program__code=program,
+        datafile__section__name=source.section,
+    ).update(status=DataFileSummary.Status.REJECTED)
+    pipeline_run = _create_pipeline_run(program)
+
+    with pytest.raises(ValueError, match=f"sources: {family}\\."):
+        _execute_node(pipeline_run, "validate_run_sources")
+
+    pipeline_run.refresh_from_db()
+    selected_ids[family] = []
+    assert pipeline_run.metadata[SOURCE_DATAFILE_IDS_KEY] == selected_ids
+
+
+@pytest.mark.django_db
+def test_statistical_weights_early_failure_sends_failed_notification(
+    settings,
+    ofa_system_admin,
+):
+    """A source-validation failure triggers a FAILED notification without output."""
+    from tdpservice.etl.runner import PipelineRunLauncher
+
+    settings.CELERY_TASK_ALWAYS_EAGER = True
+    settings.CELERY_TASK_EAGER_PROPAGATES = False
+
+    pipeline_run = _create_pipeline_run()
+
+    with (
+        patch("tdpservice.etl.tasks.get_pipeline_definition", return_value=PIPELINE),
+        patch("tdpservice.etl.runner.get_pipeline_definition", return_value=PIPELINE),
+        patch.object(
+            PIPELINE.nodes.validate_run_sources,
+            "execute",
+            side_effect=RuntimeError("Missing source datafiles"),
+        ),
+    ):
+        with pytest.raises(RuntimeError, match="Missing source datafiles"):
+            PipelineRunLauncher(
+                pipeline_run=pipeline_run,
+                definition=PIPELINE,
+            ).launch()
+
+    pipeline_run.refresh_from_db()
+    notify_run = pipeline_run.node_runs.get(node_key="notify_weights_run")
+    assert pipeline_run.status == ETLPipelineRun.Status.FAILED
+    assert pipeline_run.final_output is None
+    assert notify_run.status == ETLNodeRun.Status.SUCCEEDED
+    assert notify_run.metadata["notification"] == "sent"
+    assert len(mail.outbox) == 1
+    assert "FAILED" in mail.outbox[0].subject
+    assert "Status: FAILED" in mail.outbox[0].body
+
+
+@pytest.mark.parametrize(
+    "failing_node_key",
+    [
+        "extract_active_family_counts",
+        "run_weights_qa",
+        "publish_weights",
+    ],
+)
+@pytest.mark.django_db
+def test_statistical_weights_downstream_failures_trigger_completion(
+    settings,
+    ofa_system_admin,
+    failing_node_key,
+):
+    """Extraction, QA, and publication exceptions all trigger completion."""
+    from tdpservice.etl.runner import PipelineRunLauncher
+
+    settings.CELERY_TASK_ALWAYS_EAGER = True
+    settings.CELERY_TASK_EAGER_PROPAGATES = False
+
+    pipeline_run = _create_pipeline_run()
+
+    with (
+        patch("tdpservice.etl.tasks.get_pipeline_definition", return_value=PIPELINE),
+        patch("tdpservice.etl.runner.get_pipeline_definition", return_value=PIPELINE),
+        patch(
+            "tdpservice.etl.pipelines.base.PipelineNode._build_context",
+            side_effect=lambda run: NodeContext(pipeline_run=run, artifacts={}),
+        ),
+        patch.object(PIPELINE.nodes.validate_run_sources, "execute", return_value=None),
+        patch.object(
+            PIPELINE.nodes.extract_active_family_counts, "execute", return_value=None
+        ),
+        patch.object(
+            PIPELINE.nodes.extract_aggregate_case_counts, "execute", return_value=None
+        ),
+        patch.object(
+            PIPELINE.nodes.extract_stratum_case_counts, "execute", return_value=None
+        ),
+        patch.object(PIPELINE.nodes.run_weights_qa, "execute", return_value=None),
+        patch.object(PIPELINE.nodes.publish_weights, "execute", return_value=None),
+        patch.object(
+            PIPELINE.nodes[failing_node_key],
+            "execute",
+            side_effect=RuntimeError(f"{failing_node_key} boom"),
+        ),
+    ):
+        try:
+            PipelineRunLauncher(
+                pipeline_run=pipeline_run,
+                definition=PIPELINE,
+            ).launch()
+        except RuntimeError:
+            pass
+
+    pipeline_run.refresh_from_db()
+    notify_run = pipeline_run.node_runs.get(node_key="notify_weights_run")
+    assert pipeline_run.status == ETLPipelineRun.Status.FAILED
+    assert failing_node_key in (pipeline_run.error_message or "")
+    assert notify_run.status == ETLNodeRun.Status.SUCCEEDED
+    assert len(mail.outbox) == 1
+    assert "Status: FAILED" in mail.outbox[0].body
+
+
+@pytest.mark.django_db
+def test_statistical_weights_success_notifies_after_persisting_succeeded(
+    settings,
+    ofa_system_admin,
+):
+    """Successful runs persist SUCCEEDED before sending the notification."""
+    from tdpservice.etl.runner import PipelineRunLauncher
+
+    settings.CELERY_TASK_ALWAYS_EAGER = True
+    settings.CELERY_TASK_EAGER_PROPAGATES = False
+
+    pipeline_run = _create_pipeline_run()
+    observed_statuses = []
+    original_notify = PIPELINE.nodes.notify_weights_run.execute
+
+    def spy_notify(context):
+        persisted = ETLPipelineRun.objects.get(id=context.pipeline_run.id)
+        observed_statuses.append(persisted.status)
+        return original_notify(context)
+
+    with (
+        patch("tdpservice.etl.tasks.get_pipeline_definition", return_value=PIPELINE),
+        patch("tdpservice.etl.runner.get_pipeline_definition", return_value=PIPELINE),
+        patch(
+            "tdpservice.etl.pipelines.base.PipelineNode._build_context",
+            side_effect=lambda run: NodeContext(pipeline_run=run, artifacts={}),
+        ),
+        patch.object(PIPELINE.nodes.validate_run_sources, "execute", return_value=None),
+        patch.object(
+            PIPELINE.nodes.extract_active_family_counts, "execute", return_value=None
+        ),
+        patch.object(
+            PIPELINE.nodes.extract_aggregate_case_counts, "execute", return_value=None
+        ),
+        patch.object(
+            PIPELINE.nodes.extract_stratum_case_counts, "execute", return_value=None
+        ),
+        patch.object(PIPELINE.nodes.run_weights_qa, "execute", return_value=None),
+        patch.object(PIPELINE.nodes.publish_weights, "execute", return_value=None),
+        patch.object(
+            PIPELINE.nodes.notify_weights_run,
+            "execute",
+            side_effect=spy_notify,
+        ),
+    ):
+        PipelineRunLauncher(
+            pipeline_run=pipeline_run,
+            definition=PIPELINE,
+        ).launch()
+
+    pipeline_run.refresh_from_db()
+    notify_run = pipeline_run.node_runs.get(node_key="notify_weights_run")
+    assert pipeline_run.status == ETLPipelineRun.Status.SUCCEEDED
+    assert observed_statuses == [ETLPipelineRun.Status.SUCCEEDED]
+    assert notify_run.status == ETLNodeRun.Status.SUCCEEDED
+    assert len(mail.outbox) == 1
+    assert "Status: SUCCEEDED" in mail.outbox[0].body
+
+
+@pytest.mark.django_db
+def test_notify_weights_run_reports_failed_even_with_published_output(
+    ofa_system_admin,
+):
+    """A FAILED pipeline run reports FAILED even if a published output exists."""
+    pipeline_run = _create_pipeline_run()
+    pipeline_run.status = ETLPipelineRun.Status.FAILED
+    pipeline_run.error_message = "publish_weights: node save failed"
+    pipeline_run.save(update_fields=["status", "error_message", "updated_at"])
+    output = ETLArtifact.objects.create(
+        pipeline_run=pipeline_run,
+        key=PIPELINE.output_key,
+        artifact_role=ETLArtifact.ArtifactRole.FINAL,
+        artifact_kind=ETLArtifact.ArtifactKind.DATASET,
+        storage_kind=ETLArtifact.StorageKind.POSTGRES_TABLE,
+        reference=StatisticalWeight._meta.db_table,
+        schema_key="statistical_weights",
+        version=4,
+        row_count=10,
+        published=True,
+        metadata=pipeline_run.output_scope,
+    )
+    pipeline_run.final_output = output
+    pipeline_run.save(update_fields=["final_output", "updated_at"])
+
+    result = _execute_node(pipeline_run, "notify_weights_run")
+
+    assert result.metadata["notification"] == "sent"
+    assert len(mail.outbox) == 1
+    assert "FAILED" in mail.outbox[0].subject
+    assert "Status: FAILED" in mail.outbox[0].body

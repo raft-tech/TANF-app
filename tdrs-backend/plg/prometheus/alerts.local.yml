@@ -38,13 +38,3 @@ groups:
       annotations:
           summary: "The {{ $labels.job }} service has a uptime warning."
           description: "The {{ $labels.job }} service in the {{ $labels.env }} environment is not maintaining 95% uptime."
-  - name: celery.alerts
-    rules:
-    - alert: LocalCeleryWorkerDown
-      expr: last_over_time(up{job="tdp-celery-local"}[1m]) == 0 or last_over_time(celery_active_worker_count{job="tdp-celery-local"}[1m]) < 1
-      for: 2m
-      labels:
-        severity: WARNING
-      annotations:
-          summary: "The {{ $labels.job }} service is down."
-          description: "The {{ $labels.job }} service in the {{ $labels.env }} environment has been down for more than 10 minutes."
