@@ -461,7 +461,7 @@ Live Go parser integration coverage runs through the backend pytest suite:
 task backend-pytest-go-integration
 ```
 
-For integration tests in CI, CircleCI reuses the existing backend docker-compose stack, including PostgreSQL and the Django migration flow, before running the Go parser integration suite with `DATABASE_URL` pointed at that migrated test database. Integration tasks carry `go-only` mode and therefore write records, parser errors, datafile metadata, and summaries to production tables.
+The task creates a disposable migrated database and dedicated Go/post-parse workers and queues using the backend Docker Compose services. The existing `test_go_parse.py` helper carries `go-only` mode and writes production tables. Separate `test_parser_parity.py` cases use Python production and Go shadow outputs for **non-audit TANF Section 1 only**; see the [local parity testing and review guide](../../docs/Technical-Documentation/tech-memos/go-parser/parser-output-parity.md). These tests do not establish parity for other programs or sections.
 
 Celery routing is initially controlled by the Django `go_parser_mode` feature flag. On a data file's first dispatch, Django evaluates the master enabled state and `rollout_percentage`, reads `config.mode` (`go-shadow` or `go-only`), and persists the resolved `python-only`, `go-shadow`, or `go-only` route on the production `DataFile`. Existing rows with a null route are assigned lazily. Later reparses reuse the persisted route, so flag or rollout changes affect only unassigned files. A missing, disabled, excluded, or invalid flag persists `python-only` and routes the file to Python.
 

@@ -165,6 +165,43 @@ $ ./zap-scanner.sh
 
 This will spin up a local instance of the backend service and execute a penetration test via open source tool [OWASP Zed Attack Proxy ](https://owasp.org/www-project-zap/).
 
+### Compare Python And Go Parser Outputs
+
+See the [local paired-parser testing and review guide](../docs/Technical-Documentation/tech-memos/go-parser/parser-output-parity.md) for preparation, live verification, and discrepancy interpretation.
+
+Run the read-only parity command on demand for **non-audit TANF Section 1** submissions. It compares existing Python production results with Go shadow results; it never uploads, parses, reparses, repairs data, or generates stored parser-error reports. Start with approved synthetic/local data and a running, migrated backend.
+
+From the repository root, select submissions by their upload dates:
+
+```bash
+task backend-exec CMD="compare_parser_outputs --submitted-from 2026-11-01 --submitted-before 2026-12-01"
+```
+
+Both dates are required. The start is inclusive and the end exclusive, so this example selects November uploads. Dates use Django's configured timezone (currently UTC), shown with resolved offsets in the report. The reporting fiscal year/quarter and reparse dates do not select files: this compares **current stored outputs**, not historical results as of November 30. All submission versions in the selected scope are included.
+
+For a targeted investigation, repeat file IDs instead of supplying dates; the two modes cannot be combined:
+
+```bash
+task backend-exec CMD="compare_parser_outputs --datafile-id 123 --datafile-id 456"
+```
+
+The terminal report includes selected/compared counts, exact matches, explicitly accepted error differences, unexpected differences, and not-comparable submissions with reasons. Files without a persisted `go-shadow` route, matching source identity, finalized summaries, or matching completed parse-attempt history are **not comparable**, not matches. Missing Go output and active ownership/reparses remain visible; the command does not create the missing outputs. Changing the feature flag alone does not reroute an existing file.
+
+Use `--format json` for machine-readable output. To save JSON outside the repository, use a non-TTY invocation so Docker does not merge stderr into stdout:
+
+```bash
+docker compose -f tdrs-backend/docker-compose.yml exec -T web \
+  python manage.py compare_parser_outputs \
+  --submitted-from 2026-11-01 --submitted-before 2026-12-01 \
+  --format json > "$HOME/parser-parity-november.json"
+```
+
+The actual Python command exits **0** for one or more complete exact/accepted-only comparisons, **1** for unexpected differences, and **2** for invalid input, no submissions, operational failure, or any not-comparable submission. A completed report is still printed before a nonzero comparison result; diagnostics go to stderr. Task may remap nonzero exit codes, so use the Python/non-TTY command and JSON `exit_code` when distinguishing outcomes programmatically.
+
+Values, filenames/keys, messages, and nested sensitive payloads are redacted by default. `--show-values` is an explicit opt-in **only for approved local data**, not a way to publish production diffs. `--max-differences 100` bounds retained details per file without limiting records checked or discrepancy totals; zero hides details, not failures. Optional `--known-differences /path/to/reviewed-policy.json` enables only explicitly supplied, scoped error allowances with rationale/reference and occurrence bounds. No allowances ship enabled, and they cannot suppress record or summary differences. A known current discrepancy is that Python's summary counts logical records while Go counts physical detail rows, which can differ for two-child T3 lines.
+
+Database reads run in one PostgreSQL repeatable-read, read-only transaction and cannot be nested inside another transaction. Reads are restricted to the selected submissions and associated output; payloads for unusable pairs are skipped. One usable file's complete records/errors are loaded at a time. A broad date range can still be expensive or keep a snapshot open for a long time; date filtering does not guarantee an indexed query. Production access/run approval, read-only credentials, workload review, and secure handling of data remain separate operational requirements. Matched audit intervals are labeled lifecycle wall-clock timings, including finalization—not CPU/RSS measurements or fair parser-only speed benchmarks.
+
 ----
 
 ### Cloud.gov Deployments:
