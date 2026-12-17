@@ -31,8 +31,8 @@ ERROR_FIELDS = (
 )
 STORAGE_FIELDS = frozenset({"id", "datafile", "datafile_id", "line_number"})
 CONTENT_TYPES = {
-    f"search_indexes.{prefix}tanf_t{number}": f"T{number}"
-    for prefix in ("", "shadow") for number in range(1, 4)
+    parser: {f"search_indexes.{prefix}tanf_t{number}": f"T{number}" for number in range(1, 4)}
+    for parser, prefix in (("python", ""), ("go", "shadow"))
 }
 ERROR_CATEGORIES = frozenset({"1", "2", "3", "4", "7"})
 FINAL_STATUSES = frozenset({
@@ -507,7 +507,10 @@ def _changed_fields(python: Payload, go: Payload) -> tuple[str, ...]:
                  if (name in python) != (name in go) or _freeze(python.get(name)) != _freeze(go.get(name)))
 
 
-def _error_payloads(file_id: int, snapshot: ParserSnapshot, findings: _Findings) -> tuple[list[Payload], dict]:
+def _error_payloads(
+    file_id: int, snapshot: ParserSnapshot, findings: _Findings, *, parser: str,
+) -> tuple[list[Payload], dict]:
+    content_types = CONTENT_TYPES[parser]
     records = {
         (model, str(record.record_id)): {"line_number": record.line_number, "values": record.payload()}
         for model, group in snapshot.records.items() for record in group.rows
@@ -523,7 +526,13 @@ def _error_payloads(file_id: int, snapshot: ParserSnapshot, findings: _Findings)
         if set(error.values) != set(ERROR_FIELDS):
             findings.add(Difference("error_fields_incomplete", "errors"))
         payload = {key: value for key, value in error.values.items() if key in ERROR_FIELDS}
-        model = CONTENT_TYPES.get(error.content_type, error.content_type)
+        if error.content_type is not None and error.content_type not in content_types:
+            diagnostic = {**payload, "content_type": error.content_type}
+            findings.add(_error_difference(
+                "error_record_table", diagnostic if parser == "python" else None,
+                diagnostic if parser == "go" else None, ("content_type",),
+            ))
+        model = content_types.get(error.content_type, error.content_type)
         reference = records.get((model, str(error.object_id))) if error.object_id is not None else None
         if error.object_id is not None and reference is None:
             counts["unresolved_references"] += 1
@@ -540,8 +549,8 @@ def _compare_errors(
     file_id: int, python: ParserSnapshot, go: ParserSnapshot,
     rules: Sequence[ErrorDifferenceRule], findings: _Findings,
 ) -> dict:
-    p, p_counts = _error_payloads(file_id, python, findings)
-    g, g_counts = _error_payloads(file_id, go, findings)
+    p, p_counts = _error_payloads(file_id, python, findings, parser="python")
+    g, g_counts = _error_payloads(file_id, go, findings, parser="go")
     left, right, examples = _residuals(p, g)
     counts = {"python": p_counts, "go": g_counts, "raw_unmatched_python": sum(left.values()),
               "raw_unmatched_go": sum(right.values())}

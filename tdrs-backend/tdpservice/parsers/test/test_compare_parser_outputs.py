@@ -128,6 +128,28 @@ def test_completed_pair_compares_all_three_models_and_uuid_identities(make_pair)
     assert value["timing"]["go"]["measurement"] == "lifecycle_wall_clock_including_finalization"
 
 
+@pytest.mark.parametrize("side", ["python", "go"])
+def test_wrong_table_error_references_fail_the_command(make_pair, side: str) -> None:
+    """Do not match errors whose content type points into the other parser's tables."""
+    pair = make_pair()
+    _error_pair(pair)
+    assert _id_report(pair.file.pk).code == 0
+    other_side = "go" if side == "python" else "python"
+    error_model = ParserError if side == "python" else ShadowParserError
+    parent = pair.file if side == "python" else pair.shadow
+    wrong_type = ContentType.objects.get_for_model(type(pair.records[other_side]["T2"]))
+    error_model.objects.filter(file=parent).update(content_type=wrong_type)
+
+    result = _id_report(pair.file.pk)
+
+    assert result.code == 1
+    value = result.data["files"][0]
+    assert value["outcome"] == "differences"
+    assert value["difference_counts"]["error_record_table"] == 1
+    assert value["error_counts"][side]["unresolved_references"] == 1
+    assert "content_type" in result.output
+
+
 @pytest.mark.parametrize("status", [
     DataFileSummary.Status.ACCEPTED_WITH_ERRORS, DataFileSummary.Status.PARTIALLY_ACCEPTED,
     DataFileSummary.Status.REJECTED,

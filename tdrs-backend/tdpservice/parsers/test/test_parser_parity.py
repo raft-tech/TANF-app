@@ -343,6 +343,46 @@ def test_dangling_references_are_preserved_without_comparing_generated_uuids() -
     assert result.error_counts["go"]["unresolved_references"] == 1
 
 
+@pytest.mark.parametrize("model", ["T1", "T2", "T3"])
+@pytest.mark.parametrize("side", ["python", "go"])
+@pytest.mark.parametrize("reference", ["resolved", "unresolved", "none"])
+def test_wrong_table_error_references_cannot_match(model: str, side: str, reference: str) -> None:
+    """Validate each parser's table family before normalizing record references."""
+    snapshots = {}
+    for label, prefix in (("python", ""), ("go", "shadow")):
+        row = record(RecordType=model)
+        object_id = row.record_id if reference == "resolved" else uuid4() if reference == "unresolved" else None
+        if label == side:
+            prefix = "shadow" if label == "python" else ""
+        value = replace(error(), content_type=f"search_indexes.{prefix}tanf_{model.lower()}", object_id=object_id)
+        snapshots[label] = snapshot(rows=(row,), errors=(value,), model=model)
+
+    result = compare_file(123, snapshots["python"], snapshots["go"])
+
+    assert result.outcome == Outcome.DIFFERENT
+    assert result.difference_counts["error_record_table"] == 1
+    finding = next(item for item in result.differences if item.kind == "error_record_table")
+    assert finding.fields == ("content_type",)
+    assert finding.line_number == 2
+    assert finding.category == "3"
+    assert getattr(finding, side)["content_type"] == snapshots[side].errors[0].content_type
+    if reference != "none":
+        assert result.error_counts[side]["unresolved_references"] == 1
+    hidden = compare_file(123, snapshots["python"], snapshots["go"], detail_limit=0)
+    assert hidden.outcome == Outcome.DIFFERENT
+    assert hidden.difference_counts == result.difference_counts
+
+
+def test_wrong_table_error_references_cannot_be_approved_by_policy() -> None:
+    """An error allowance cannot suppress a structural table-family finding."""
+    value = replace(error(), content_type="search_indexes.tanf_t3", object_id=uuid4())
+    result = compare_errors((), (value,), rules=(rule(python=None),))
+
+    assert result.outcome == Outcome.DIFFERENT
+    assert result.difference_counts == {"error_record_table": 1}
+    assert result.accepted_rule_counts == {"column_representation": 1}
+
+
 def test_message_and_metadata_changes_are_distinguished_when_pairing_is_unambiguous() -> None:
     """Label single changed errors without hiding the changed property."""
     value = error()
