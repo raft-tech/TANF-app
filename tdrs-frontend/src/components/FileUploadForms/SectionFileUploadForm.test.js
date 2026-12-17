@@ -90,6 +90,13 @@ const UploadAlert = () => {
   return uploadAlert.active ? <div>{uploadAlert.message}</div> : null
 }
 
+const ErrorModalState = () => {
+  const { errorModalVisible } = useReportsContext()
+  return (
+    <div data-testid="error-modal-visible">{String(errorModalVisible)}</div>
+  )
+}
+
 describe('SectionFileUploadForm', () => {
   let mockExecuteSubmission
   let mockLogger
@@ -205,6 +212,7 @@ describe('SectionFileUploadForm', () => {
               uploadScope={scope}
             />
             <UploadAlert />
+            <ErrorModalState />
           </ReportsProvider>
         </MemoryRouter>
       </Provider>
@@ -461,7 +469,7 @@ describe('SectionFileUploadForm', () => {
       })
     })
 
-    it('formats sections correctly for single file', () => {
+    it('formats sections correctly for single file', async () => {
       const uploadedFiles = [
         {
           fileName: 'test.txt',
@@ -479,11 +487,25 @@ describe('SectionFileUploadForm', () => {
         },
       }
 
-      renderComponent(storeState)
-      // Component renders without errors
+      mockExecuteSubmission.mockImplementation(async (fn) => {
+        await fn()
+      })
+
+      const { getByText } = renderComponent(storeState)
+
+      fireEvent.click(getByText('Submit Data Files'))
+
+      await waitFor(() => {
+        expect(reportsActions.submit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            formattedSections: '1',
+          }),
+          expect.any(Function)
+        )
+      })
     })
 
-    it('formats sections correctly for multiple files with "and"', () => {
+    it('formats sections correctly for multiple files with "and"', async () => {
       const uploadedFiles = [
         {
           fileName: 'test1.txt',
@@ -508,50 +530,23 @@ describe('SectionFileUploadForm', () => {
         },
       }
 
-      renderComponent(storeState)
-      // Component renders without errors
+      mockExecuteSubmission.mockImplementation(async (fn) => {
+        await fn()
+      })
+
+      const { getByText } = renderComponent(storeState)
+
+      fireEvent.click(getByText('Submit Data Files'))
+
+      await waitFor(() => {
+        expect(reportsActions.submit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            formattedSections: '1, and 2',
+          }),
+          expect.any(Function)
+        )
+      })
     })
-
-    // it('handles submission errors gracefully', async () => {
-    //   const uploadedFile = {
-    //     fileName: 'test.txt',
-    //     section: 'Active Case Data',
-    //     fileType: 'tanf',
-    //     year: '2024',
-    //     quarter: 'Q1',
-    //   }
-
-    //   const storeState = {
-    //     ...initialState,
-    //     reports: {
-    //       submittedFiles: [uploadedFile],
-    //     },
-    //   }
-
-    //   const error = new Error('Submission failed')
-    //   mockExecuteSubmission.mockRejectedValue(error)
-
-    //   const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation()
-
-    //   const { getByText, getAllByText } = renderComponent(storeState)
-
-    //   const submitButton = getByText('Submit Data Files')
-    //   fireEvent.click(submitButton)
-
-    //   await waitFor(() => {
-    //     expect(
-    //       getAllByText('An error occurred during submission. Please try again.')
-    //         .length
-    //     ).toBeGreaterThan(0)
-    //   })
-
-    //   expect(consoleErrorSpy).toHaveBeenCalledWith(
-    //     'Error during form submission:',
-    //     error
-    //   )
-
-    //   consoleErrorSpy.mockRestore()
-    // })
 
     it('disables submit button when isSubmitting is true', () => {
       useFormSubmission.mockReturnValue({
@@ -690,14 +685,15 @@ describe('SectionFileUploadForm', () => {
         },
       }
 
-      const { getByText } = renderComponent(storeState)
+      const { getByText, getByTestId } = renderComponent(storeState)
+
+      expect(getByTestId('error-modal-visible')).toHaveTextContent('false')
 
       const cancelButton = getByText('Cancel')
       fireEvent.click(cancelButton)
 
-      // The error modal visibility is controlled by ReportsContext
       await waitFor(() => {
-        expect(cancelButton).toBeInTheDocument()
+        expect(getByTestId('error-modal-visible')).toHaveTextContent('true')
       })
     })
 
