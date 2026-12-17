@@ -53,7 +53,7 @@ const NULL_PROGRAM_TYPE_ERROR = (
     header.&nbsp;
     <a
       className="usa-link"
-      href="https://acf.gov/sites/default/files/documents/ofa/transmission_file_header_trailer_record.pdf"
+      href="/help/resources/transmission-file-header-trailer-layout"
       target="_blank"
       aria-label="Need help? Read header record guidance"
       rel="noreferrer"

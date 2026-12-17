@@ -5,7 +5,7 @@ import {
   checkBackendHealth,
 } from "@/lib/admin-auth";
 import { getBackendHealthSummary } from "@/lib/backend-health-display";
-import { getKnowledgeCenterUrl } from "@/lib/help-url";
+import { getHelpResourceUrl, getKnowledgeCenterUrl } from "@/lib/help-url";
 
 type AdminLoginPageProps = {
   loginErrorMessage?: string;
@@ -22,6 +22,15 @@ export default async function AdminLoginPage({
   const loginGovLogoSrc = "/login-gov-logo.svg";
   const acfLogoSrc = "/ACFLogo.svg";
   const knowledgeCenterUrl = getKnowledgeCenterUrl();
+  const layoutsAndEditsUrl = getHelpResourceUrl(
+    "transmission-file-layouts-and-edits"
+  );
+  const tribalCodingInstructionsUrl = getHelpResourceUrl(
+    "tribal-tanf-coding-instructions"
+  );
+  const tanfSspCodingInstructionsUrl = getHelpResourceUrl(
+    "tanf-ssp-coding-instructions"
+  );
 
   return (
     <>
@@ -177,7 +186,7 @@ export default async function AdminLoginPage({
                     <div className="usa-card__footer">
                       <a
                         className="usa-button"
-                        href="https://www.acf.hhs.gov/ofa/policy-guidance/final-tanf-ssp-moe-data-reporting-system-transmission-files-layouts-and-edits"
+                        href={layoutsAndEditsUrl}
                         target="_blank"
                         rel="noreferrer"
                       >
@@ -200,7 +209,7 @@ export default async function AdminLoginPage({
                     <div className="usa-card__footer">
                       <a
                         className="usa-button"
-                        href="https://acf.gov/sites/default/files/documents/ofa/tribal-tanf-data-report-instructions-valid-thru-2028-09.pdf"
+                        href={tribalCodingInstructionsUrl}
                         target="_blank"
                         rel="noreferrer"
                       >
@@ -223,7 +232,7 @@ export default async function AdminLoginPage({
                     <div className="usa-card__footer">
                       <a
                         className="usa-button"
-                        href="https://acf.gov/sites/default/files/documents/ofa/acf-199209-TANFSSP-data-report-instructions-valid-thru-2028-12.pdf"
+                        href={tanfSspCodingInstructionsUrl}
                         target="_blank"
                         rel="noreferrer"
                       >
