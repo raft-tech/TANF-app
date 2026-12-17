@@ -80,6 +80,49 @@ def test_error_report_factory_rejects_partial_section_matches(
         ErrorReportFactory.get_error_report_generator(datafile)
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize("case_number", ["=", "{=}", "00012 #3"])
+def test_active_case_error_report_writes_case_number_as_text(case_number: str) -> None:
+    """Preserve submitted text in the workbook even when it resembles a formula."""
+    datafile = DataFileFactory(
+        section=Section.Name.ACTIVE_CASE_DATA, program_type=Program.Code.TANF, file=None
+    )
+    ParserErrorFactory(
+        file=datafile,
+        case_number=case_number,
+        error_message=case_number,
+        fields_json=None,
+    )
+
+    report = ErrorReportFactory.get_error_report_generator(datafile)
+    workbook = load_workbook(report.generate())
+    critical = workbook["Critical"]
+    summary = workbook["Summary"]
+
+    for cell in (critical["A2"], critical["D2"], summary["C2"]):
+        assert cell.value == case_number
+        assert cell.data_type == "s"
+
+
+@pytest.mark.django_db
+def test_fra_error_report_writes_exit_date_as_text() -> None:
+    """Preserve the submitted exit date as text in the FRA error report."""
+    datafile = DataFileFactory(
+        section=Section.Name.FRA_WORK_OUTCOMES, program_type=Program.Code.FRA, file=None
+    )
+    exit_date = "="
+    ParserErrorFactory(
+        file=datafile, values_json={"EXIT_DATE": exit_date}, fields_json=None
+    )
+
+    report = ErrorReportFactory.get_error_report_generator(datafile)
+    workbook = load_workbook(report.generate())
+    cell = workbook["Error Report"]["A2"]
+
+    assert cell.value == exit_date
+    assert cell.data_type == "s"
+
+
 @pytest.fixture
 def active_case_error_report_workbook():
     """Generate an Active Case Data error report workbook."""
@@ -88,6 +131,7 @@ def active_case_error_report_workbook():
         program_type=Program.Code.TANF,
         year=2025,
         quarter="Q3",
+        file=None,
     )
     ParserErrorFactory(
         file=datafile,

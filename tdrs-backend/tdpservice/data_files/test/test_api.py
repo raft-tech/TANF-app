@@ -2,6 +2,8 @@
 
 import io
 import os
+import uuid
+from datetime import UTC, datetime, timedelta
 from unittest.mock import ANY, call
 
 from django.contrib.auth.models import Permission
@@ -213,14 +215,14 @@ class DataFileAPITestBase:
     @pytest.fixture
     def api_client(self, api_client, user):
         """Provide an API client that is logged in with the default fixture user."""
-        api_client.login(username=user.username, password="test_password")
+        api_client.force_login(user)
         return api_client
 
     @staticmethod
     def login_as(request_user):
         """Provide an API client that is logged in with a provided user."""
         client = APIClient()
-        client.login(username=request_user.username, password="test_password")
+        client.force_login(request_user)
         return client
 
     @staticmethod
@@ -650,9 +652,24 @@ class TestDataFileAPIAsDataAnalyst(DataFileAPITestBase):
     def test_download_fra_error_report_file_for_own_stt(
         self, request, api_client, file, dfs, user
     ):
-        """Test that the fra error report file is downloaded as expected for a Data Analyst's set STT."""
+        """FRA error reports remain downloadable after a scheduled close."""
         user.user_permissions.add(Permission.objects.get(codename="has_fra_access"))
         datafile = request.getfixturevalue(file)
+        FeatureFlag.objects.create(
+            feature_name=FRA_SUBMISSION_YEARS_FEATURE_FLAG,
+            enabled=True,
+            config={
+                "activeYears": [datafile.year],
+                "scheduledRemovals": [
+                    {
+                        "configKey": "activeYears",
+                        "values": [datafile.year],
+                        "localDateTime": "2000-01-01T00:00:00",
+                        "timeZone": "America/New_York",
+                    }
+                ],
+            },
+        )
         dfs.datafile = datafile
         dfs.save()
         parser = ParserFactory.get_instance(
@@ -817,6 +834,56 @@ class TestDataFileAPIAsDataAnalyst(DataFileAPITestBase):
         assert data_file.program.code == Program.Code.FRA
         assert data_file.section.name == csv_data_file["section"]
 
+    def test_fra_upload_and_resubmission_close_at_scheduled_time(
+        self, api_client, csv_data_file, user, mocker
+    ):
+        """Enforce the configured local midnight for new files and replacement versions."""
+        user.user_permissions.add(Permission.objects.get(codename="has_fra_access"))
+        csv_data_file["year"] = 2025
+        FeatureFlag.objects.create(
+            feature_name=FRA_SUBMISSION_YEARS_FEATURE_FLAG,
+            enabled=True,
+            config={
+                "activeYears": [2025, 2026],
+                "scheduledRemovals": [
+                    {
+                        "configKey": "activeYears",
+                        "values": [2025],
+                        "localDateTime": "2026-12-01T00:00:00",
+                        "timeZone": "America/Los_Angeles",
+                    }
+                ],
+            },
+        )
+        cutoff = datetime(2026, 12, 1, 8, tzinfo=UTC)
+        now = mocker.patch(
+            "tdpservice.core.feature_flag_scheduling.timezone.now",
+            return_value=cutoff - timedelta(seconds=1),
+        )
+
+        first = self.post_data_file(api_client, csv_data_file)
+        assert first.status_code == status.HTTP_201_CREATED
+        csv_data_file["file"].seek(0)
+        replacement = self.post_data_file(
+            api_client, {**csv_data_file, "slug": str(uuid.uuid4())}
+        )
+        assert replacement.status_code == status.HTTP_201_CREATED
+        assert replacement.data["version"] == first.data["version"] + 1
+
+        now.return_value = cutoff
+        for quarter in ("Q1", "Q2"):
+            csv_data_file["file"].seek(0)
+            slug = str(uuid.uuid4())
+            response = self.post_data_file(
+                api_client, {**csv_data_file, "quarter": quarter, "slug": slug}
+            )
+            assert response.status_code == status.HTTP_400_BAD_REQUEST
+            assert response.data == {"detail": FRA_READ_ONLY_ERROR}
+            assert not DataFile.objects.filter(slug=slug).exists()
+
+        history_record = self.get_data_file_file(api_client, replacement.data["id"])
+        assert history_record.status_code == status.HTTP_200_OK
+
     @pytest.mark.parametrize(
         "flag_enabled,feature_config",
         [
@@ -824,6 +891,7 @@ class TestDataFileAPIAsDataAnalyst(DataFileAPITestBase):
             (True, {"activeYears": [2021]}),
             (True, {"activeYears": ["2020"]}),
             (True, {"activeYears": "2020"}),
+            (True, {"activeYears": [2020], "scheduledRemovals": "invalid"}),
             (True, []),
         ],
     )
@@ -1358,7 +1426,7 @@ def test_list_data_file_years(api_client, data_analyst):
     DataFile.create_new_version(data_files[1])
     DataFile.create_new_version(data_files[2])
 
-    api_client.login(username=user.username, password="test_password")
+    api_client.force_login(user)
 
     response = api_client.get("/v1/data_files/years")
 
@@ -1377,7 +1445,7 @@ def test_list_ofa_admin_data_file_years(api_client, ofa_admin, stt):
     DataFile.create_new_version(data_files[1])
     DataFile.create_new_version(data_files[2])
 
-    api_client.login(username=user.username, password="test_password")
+    api_client.force_login(user)
 
     response = api_client.get(f"/v1/data_files/years/{stt.id}")
 
@@ -1396,7 +1464,7 @@ def test_list_ofa_admin_data_file_years_positional_stt(api_client, ofa_admin, st
     DataFile.create_new_version(data2)
     DataFile.create_new_version(data3)
 
-    api_client.login(username=user.username, password="test_password")
+    api_client.force_login(user)
 
     response = api_client.get("/v1/data_files/years")
 
@@ -1418,7 +1486,7 @@ def test_list_ofa_admin_data_file_years_no_self_stt(
     DataFile.create_new_version(data2)
     DataFile.create_new_version(data3)
 
-    api_client.login(username=user.username, password="test_password")
+    api_client.force_login(user)
 
     response = api_client.get(f"/v1/data_files/years/{stt.id}")
 
@@ -1587,7 +1655,7 @@ class TestDataFileQuerysetFiltering:
                 state=SubmissionState.VIRUS_SCAN_FAILED
             )
 
-        api_client.login(username=ofa_system_admin.username, password="test_password")
+        api_client.force_login(ofa_system_admin)
         response = api_client.get(
             self.root_url,
             {
@@ -1668,7 +1736,7 @@ class TestDataFileQuerysetFiltering:
         stt, tribe_stt, ofa_system_admin, non_pia_files, pia_files = filter_test_data
 
         # check the endpoint filtering
-        api_client.login(username=ofa_system_admin.username, password="test_password")
+        api_client.force_login(ofa_system_admin)
         location = self.get_location(program_type, stt, tribe_stt)
         section_options = self.get_section_options(program_type)
 
