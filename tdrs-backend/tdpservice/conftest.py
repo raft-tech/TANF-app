@@ -1,11 +1,14 @@
 """Globally available pytest fixtures."""
 
+import logging
 import uuid
-from io import StringIO
+from io import BytesIO, StringIO
 
 from django.contrib.admin.models import LogEntry
 from django.contrib.admin.sites import AdminSite
 from django.contrib.auth.models import Group
+from django.core.files.base import File
+from django.core.files.storage import InMemoryStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 import pytest
@@ -16,7 +19,12 @@ from pytest_factoryboy import register
 from rest_framework.test import APIClient
 
 from tdpservice.core.admin import LogEntryAdmin
+from tdpservice.data_files.models import DataFile
 from tdpservice.data_files.test.factories import DataFileFactory
+from tdpservice.log_handler import S3FileHandler
+from tdpservice.parsers.models import DataFileSummary
+from tdpservice.reports.models import ReportFile, ReportSource
+from tdpservice.security.models import OwaspZapScan
 from tdpservice.security.test.factories import OwaspZapScanFactory
 from tdpservice.stts.models import STT, Region
 from tdpservice.users.models import AccountApprovalStatusChoices
@@ -424,7 +432,7 @@ def get_public_key(private_key):
     return public_key_pem
 
 
-@pytest.fixture()
+@pytest.fixture(scope="session")
 def test_private_key():
     """Dynamically create randomized JWT keys for each run of tests."""
     # Generate our key
@@ -469,3 +477,66 @@ def fast_test_settings(settings):
 def change_test_dir(monkeypatch, tmp_path):
     """Change the working directory to a temporary directory for all tests."""
     monkeypatch.chdir(tmp_path)
+
+
+class _ReopenableBytesIOFile(File):
+    """File wrapper around BytesIO that closes cleanly and reopens on seek()."""
+
+    def __init__(self, data: bytes, name: str):
+        self._data = data
+        super().__init__(BytesIO(data), name=name)
+
+    def seek(self, offset, whence=0):
+        """Reopen the underlying BytesIO if seek() is called after close()."""
+        if self.file is None or self.file.closed:
+            self.file = BytesIO(self._data)
+        return super().seek(offset, whence)
+
+
+class _ClosableInMemoryStorage(InMemoryStorage):
+    """InMemoryStorage that returns a closable, reopenable File per read open()."""
+
+    def _open(self, name, mode="rb"):
+        node = super()._open(name, mode)
+        if "r" in mode:
+            return _ReopenableBytesIOFile(node.file.getvalue(), name=name)
+        return node
+
+
+@pytest.fixture(autouse=True)
+def use_in_memory_storage(request, settings, monkeypatch):
+    """Use InMemoryStorage instead of LocalStack S3 unless marked @pytest.mark.s3."""
+    if request.node.get_closest_marker("s3"):
+        return
+
+    mem_storage = _ClosableInMemoryStorage()
+    settings.STORAGES = {
+        **settings.STORAGES,
+        "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
+    }
+    for model, field_name in (
+        (DataFile, "file"),
+        (DataFileSummary, "error_report"),
+        (ReportSource, "file"),
+        (ReportFile, "file"),
+        (OwaspZapScan, "html_report"),
+    ):
+        monkeypatch.setattr(model._meta.get_field(field_name), "storage", mem_storage)
+
+
+@pytest.fixture(autouse=True)
+def disable_s3_log_handler(request):
+    """Remove S3FileHandler from tdpservice.parsers logger unless marked @pytest.mark.s3."""
+    if request.node.get_closest_marker("s3"):
+        yield
+        return
+
+    parsers_logger = logging.getLogger("tdpservice.parsers")
+    s3_handlers = [h for h in parsers_logger.handlers if isinstance(h, S3FileHandler)]
+    for handler in s3_handlers:
+        parsers_logger.removeHandler(handler)
+    try:
+        yield
+    finally:
+        for handler in s3_handlers:
+            parsers_logger.addHandler(handler)

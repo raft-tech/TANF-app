@@ -9,6 +9,8 @@ from django.conf import settings
 
 from tdpservice.log_handler import BOTO3_CLIENT_CONFIG, S3FileHandler
 
+pytestmark = pytest.mark.s3
+
 
 @pytest.fixture
 def mock_datafile(mocker):
