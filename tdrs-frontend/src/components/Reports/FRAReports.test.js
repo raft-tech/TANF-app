@@ -1,5 +1,5 @@
 import React from 'react'
-import { fireEvent, waitFor, render, within } from '@testing-library/react'
+import { act, fireEvent, waitFor, render, within } from '@testing-library/react'
 import { get, post } from '../../fetch-instance'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
@@ -296,59 +296,102 @@ describe('FRA Reports Page', () => {
       ).not.toBeInTheDocument()
     })
 
-    it('shows submission history without upload controls for a read-only year', async () => {
-      const state = {
-        ...initialState,
-        auth: {
-          authenticated: true,
-          user: {
-            email: 'hi@bye.com',
-            stt: {
-              id: 2,
-              type: 'state',
-              code: 'AK',
-              name: 'Alaska',
-            },
-            roles: [{ id: 1, name: 'Data Analyst', permission: [] }],
-            account_approval_status: 'Approved',
-          },
-        },
-        featureFlags: {
-          flags: [
+    it.each(['excluded', 'scheduled to close'])(
+      'keeps submission history visible when a fiscal year is %s',
+      async (status) => {
+        const scheduled = status === 'scheduled to close'
+        const cutoff = '2026-12-01T05:00:00+00:00'
+        jest.setSystemTime(new Date('2026-12-01T04:59:55Z'))
+        get.mockResolvedValue({
+          data: [
             {
-              feature_name: 'fra_submission_years',
-              enabled: true,
-              config: { activeYears: [2022] },
+              id: 1,
+              original_filename: 'existing-fra-report.csv',
+              created_at: '2026-02-07T23:38:58Z',
+              summary: {
+                status: 'Accepted',
+                case_aggregates: { total_errors: 0 },
+              },
             },
           ],
-        },
-      }
-      const store = mockStore(state)
-      const { getByLabelText, getByText, queryByText } = render(
-        <Provider store={store}>
-          <MemoryRouter>
-            <FRAReports />
-          </MemoryRouter>
-        </Provider>
-      )
+          ok: true,
+        })
+        const state = {
+          ...initialState,
+          auth: {
+            authenticated: true,
+            user: {
+              email: 'hi@bye.com',
+              stt: {
+                id: 2,
+                type: 'state',
+                code: 'AK',
+                name: 'Alaska',
+              },
+              roles: [{ id: 1, name: 'Data Analyst', permission: [] }],
+              account_approval_status: 'Approved',
+            },
+          },
+          featureFlags: {
+            flags: [
+              {
+                feature_name: 'fra_submission_years',
+                enabled: true,
+                config: {
+                  activeYears: scheduled ? [2025, 2026] : [2026],
+                  scheduledRemovals: scheduled
+                    ? [
+                        {
+                          configKey: 'activeYears',
+                          values: [2025],
+                          effectiveAt: cutoff,
+                        },
+                      ]
+                    : [],
+                },
+              },
+            ],
+          },
+        }
+        const store = mockStore(state)
+        const { getByLabelText, getByText, queryByText } = render(
+          <Provider store={store}>
+            <MemoryRouter>
+              <FRAReports />
+            </MemoryRouter>
+          </Provider>
+        )
 
-      fireEvent.change(getByLabelText('Fiscal Year (October - September)*'), {
-        target: { value: '2021' },
-      })
-      fireEvent.change(getByLabelText('Fiscal Quarter*'), {
-        target: { value: 'Q1' },
-      })
+        fireEvent.change(getByLabelText('Fiscal Year (October - September)*'), {
+          target: { value: '2025' },
+        })
+        fireEvent.change(getByLabelText('Fiscal Quarter*'), {
+          target: { value: 'Q1' },
+        })
 
-      await waitFor(() => {
-        expect(getByText('Submission & Error Reports')).toBeInTheDocument()
-        expect(
-          getByText(
-            'Fiscal year 2021 is read-only. New FRA submissions are not accepted for this year.'
+        await waitFor(() => {
+          expect(getByText('existing-fra-report.csv')).toBeInTheDocument()
+        })
+        if (scheduled) {
+          act(() =>
+            jest.advanceTimersByTime(Date.parse(cutoff) - Date.now() - 1)
           )
-        ).toBeInTheDocument()
-      })
-      expect(queryByText('Submit Report')).not.toBeInTheDocument()
-    })
+          expect(getByText('Submit Report')).toBeInTheDocument()
+          act(() => jest.advanceTimersByTime(1))
+        }
+
+        await waitFor(() => {
+          expect(getByText('Submission & Error Reports')).toBeInTheDocument()
+          expect(getByText('existing-fra-report.csv')).toBeInTheDocument()
+          expect(
+            getByText(
+              'Fiscal year 2025 is read-only. New FRA submissions are not accepted for this year.'
+            )
+          ).toBeInTheDocument()
+        })
+        expect(queryByText('Submit Report')).not.toBeInTheDocument()
+      }
+    )
   })
 
   describe('Upload form', () => {

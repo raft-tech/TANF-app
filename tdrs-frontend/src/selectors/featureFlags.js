@@ -10,15 +10,35 @@ export const getFlagOrDefault = (searchName, allFlags = []) =>
     description: '',
   }
 
-export const isFeatureActiveForYear = (searchName, year, allFlags = []) => {
+export const getFeatureYearAvailability = (searchName, year, allFlags = []) => {
   const featureFlag = getFlagOrDefault(searchName, allFlags)
   const activeYears = featureFlag.config?.activeYears
   const numericYear = Number(year)
 
-  return (
-    featureFlag.enabled &&
-    Array.isArray(activeYears) &&
-    Number.isInteger(numericYear) &&
-    activeYears.includes(numericYear)
-  )
+  if (
+    !featureFlag.enabled ||
+    !Array.isArray(activeYears) ||
+    !Number.isInteger(numericYear) ||
+    !activeYears.includes(numericYear)
+  ) {
+    return { isActive: false, cutoff: null }
+  }
+
+  const { scheduledRemovals = [] } = featureFlag.config
+  if (!Array.isArray(scheduledRemovals)) {
+    return { isActive: false, cutoff: null }
+  }
+
+  let cutoff = null
+  for (const removal of scheduledRemovals) {
+    if (removal?.configKey !== 'activeYears') continue
+    if (!Array.isArray(removal.values)) return { isActive: false, cutoff: null }
+    if (!removal.values.includes(numericYear)) continue
+
+    const effectiveAt = Date.parse(removal.effectiveAt)
+    if (!Number.isFinite(effectiveAt)) return { isActive: false, cutoff: null }
+    cutoff = cutoff === null ? effectiveAt : Math.min(cutoff, effectiveAt)
+  }
+
+  return { isActive: cutoff === null || Date.now() < cutoff, cutoff }
 }
