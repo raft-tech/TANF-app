@@ -122,7 +122,7 @@ describe('RegionSelector', () => {
       expect(result.regions).toEqual(new Set())
     })
 
-    it('restores previous regions when Yes is clicked after No', () => {
+    it('clears previous regions when Yes is clicked after No', () => {
       const previousRegions = new Set([
         { id: 1, name: 'Boston' },
         { id: 3, name: 'Philadelphia' },
