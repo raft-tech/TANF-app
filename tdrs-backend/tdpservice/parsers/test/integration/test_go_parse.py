@@ -182,6 +182,7 @@ def parse_datafile(dfs, datafile, timeout_seconds=GO_PARSE_TIMEOUT_SECONDS):
 
 
 @pytest.mark.go_parser_integration
+@pytest.mark.s3
 class TestGoParse:
     """Tests for parse and validation flows."""
 
