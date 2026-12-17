@@ -516,6 +516,8 @@ Use the app name for the target environment:
 
 Checked-in realm JSON is packaged into the Keycloak container image. To apply realm JSON changes in cloud.gov, rebuild the Keycloak container, push it to the container registry, then redeploy Keycloak with that image so startup config import runs against the new realm exports.
 
+The exports attach `kc-admin-api` as a default client scope to `tdp-django` in the standard realm and `tdp-admin` in the admin realm. Its Admin API Audience mapper derives the required audience from the realm's frontend URL; Keycloak 26.8.2 requires both this audience and the `kc-admin-api` token scope for Admin REST API access. Each sync client also maps its assigned `realm-management` roles into `resource_access.realm-management.roles` in access tokens. These settings are declared for every environment so startup config import preserves user sync access. Record admin-console changes in the exports before redeploying, since import can overwrite managed settings.
+
 ## Secret Rotation
 
 Detailed steps live in [keycloak-operations.md](keycloak-operations.md#secret-rotation). The short version is:
