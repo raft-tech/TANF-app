@@ -94,14 +94,23 @@
           name: Run ESLint
           command: cd tdrs-frontend; yarn lint
       - run:
-          name: Run Pa11y Accessibility Tests
-          command: cd tdrs-frontend; mkdir pa11y-screenshots/; export NODE_OPTIONS=--openssl-legacy-provider; yarn test:accessibility
-      - run:
           name: Run Jest Unit Tests
           command: cd tdrs-frontend; yarn test:ci
       - upload-codecov:
           component: frontend
           coverage-report: ./tdrs-frontend/coverage/lcov.info
+
+  test-frontend-a11y:
+    executor: machine-executor
+    working_directory: ~/tdp-apps
+    steps:
+      - checkout
+      - install-nodejs-machine
+      - install-yarn-packages:
+          app-dir: tdrs-frontend
+      - run:
+          name: Run Pa11y Accessibility Tests
+          command: cd tdrs-frontend; mkdir pa11y-screenshots/; export NODE_OPTIONS=--openssl-legacy-provider; yarn test:accessibility
       - store_artifacts:
           path: tdrs-frontend/pa11y-screenshots/
 

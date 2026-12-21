@@ -15,6 +15,9 @@
       - test-frontend:
           requires:
             - secrets-check
+      - test-frontend-a11y:
+          requires:
+            - secrets-check
       - test-e2e:
           requires:
             - secrets-check
@@ -64,6 +67,15 @@
                 - /^release.*/
           requires:
             - secrets-check
+      - test-frontend-a11y:
+          filters:
+            branches:
+              only:
+                - main
+                - master
+                - /^release.*/
+          requires:
+            - secrets-check
       - test-e2e:
           filters:
             branches:
@@ -93,6 +105,9 @@
     jobs:
       - secrets-check
       - test-frontend:
+          requires:
+            - secrets-check
+      - test-frontend-a11y:
           requires:
             - secrets-check
 
