@@ -43,7 +43,7 @@
     "build:production": "REACT_APP_ENV=production yarn build",
     "test": "react-scripts test",
     "test:cov": "react-scripts test --coverage --watchAll",
-    "test:ci": "CI=1 react-scripts test --coverage",
+    "test:ci": "CI=1 react-scripts test --coverage --maxWorkers=4",
     "test:accessibility": "concurrently -k -s first 'REACT_APP_PA11Y_TEST=true yarn start:ci' 'wait-on http://localhost:3000/ && yarn pa11y-ci'",
     "test:e2e": "cypress open",
     "test:e2e-ci": "cypress run --headless -b chrome --env cypressToken=${CYPRESS_TOKEN}",
