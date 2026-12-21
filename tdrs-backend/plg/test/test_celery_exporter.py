@@ -181,6 +181,18 @@ def _verify_task_metrics(
     assert _metric(port, "celery_task_runtime_count", **task) == 1
 
 
+def _format_exporter_debug_info(log: Path, worker_log: Path, metrics_port: int) -> str:
+    celery_metrics = "\n".join(
+        line for line in _scrape(metrics_port).splitlines()
+        if line.startswith("celery_")
+    )
+    return (
+        f"--- exporter.log ---\n{log.read_text()[-2000:]}\n"
+        f"--- worker.log ---\n{worker_log.read_text()[-2000:]}\n"
+        f"--- celery metrics ---\n{celery_metrics}"
+    )
+
+
 def test_exporter_recovers_with_live_workers(tmp_path: Path) -> None:
     """Serve idle and task metrics, recover from a Redis outage and restart on exit."""
     previous_app = current_app._get_current_object()
@@ -198,15 +210,7 @@ def test_exporter_recovers_with_live_workers(tmp_path: Path) -> None:
     worker_log = tmp_path / "worker.log"
 
     def _debug_info() -> str:
-        celery_metrics = "\n".join(
-            line for line in _scrape(metrics_port).splitlines()
-            if line.startswith("celery_")
-        )
-        return (
-            f"--- exporter.log ---\n{log.read_text()[-2000:]}\n"
-            f"--- worker.log ---\n{worker_log.read_text()[-2000:]}\n"
-            f"--- celery metrics ---\n{celery_metrics}"
-        )
+        return _format_exporter_debug_info(log, worker_log, metrics_port)
 
     with (
         log.open("w") as output,
@@ -302,3 +306,30 @@ def test_exporter_checks_redis_certificate_and_hostname(tmp_path: Path) -> None:
             assert "Check Redis connectivity, TLS trust" in failure.stderr
             assert password not in failure.stderr
             assert "Traceback" not in failure.stderr
+
+
+def test_wait_for_timeout_formats_debug_info(tmp_path: Path, monkeypatch) -> None:
+    """Verify _wait_for fails with formatted exporter/worker/metrics debug output on timeout."""
+    log = tmp_path / "exporter.log"
+    worker_log = tmp_path / "worker.log"
+    log.write_text("exporter boot")
+    worker_log.write_text("worker ready")
+    monkeypatch.setattr(
+        f"{__name__}._scrape",
+        lambda _port: "celery_active_worker_count 1\nother_metric 0\n",
+    )
+
+    with pytest.raises(pytest.fail.Exception) as exc_info:
+        _wait_for(
+            lambda: False,
+            "unreachable condition",
+            timeout=0.01,
+            debug=lambda: _format_exporter_debug_info(log, worker_log, 9999),
+        )
+
+    message = str(exc_info.value)
+    assert "Timed out waiting for unreachable condition" in message
+    assert "exporter boot" in message
+    assert "worker ready" in message
+    assert "celery_active_worker_count 1" in message
+    assert "other_metric" not in message

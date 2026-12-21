@@ -2,6 +2,7 @@
 import pytest
 
 from tdpservice.backends import DataFilesS3Storage, StaticFilesS3Storage
+from tdpservice.conftest import _ClosableInMemoryStorage
 
 pytestmark = pytest.mark.s3
 
@@ -44,3 +45,13 @@ def test_datafiles_and_staticfiles_storages_have_distinct_credentials(
     """Test that the credentials used differ between backends."""
     assert datafiles_backend.access_key != staticfiles_backend.access_key
     assert datafiles_backend.secret_key != staticfiles_backend.secret_key
+
+
+def test_closable_in_memory_storage_write_mode():
+    """Verify _ClosableInMemoryStorage delegates non-read open() to InMemoryStorage."""
+    storage = _ClosableInMemoryStorage()
+    with storage.open("write_test.txt", "wb") as handle:
+        handle.write(b"hello")
+    with storage.open("write_test.txt", "rb") as handle:
+        assert handle.read() == b"hello"
+    assert handle.closed is True
