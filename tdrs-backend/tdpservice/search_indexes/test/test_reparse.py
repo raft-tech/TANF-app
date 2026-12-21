@@ -1,7 +1,6 @@
 """Test cases for reparse functions."""
 
 import os
-import time
 from datetime import timedelta
 
 from django.conf import settings
@@ -17,6 +16,7 @@ from tdpservice.data_files.submission_lifecycle import (
     prepare_datafile_for_reparse,
     record_synthetic_import_completed,
 )
+from tdpservice.data_files.test.factories import DataFileFactory
 from tdpservice.etl.models import ETLPipelineRun
 from tdpservice.etl.pipelines.sources import (
     SOURCE_DATAFILE_IDS_KEY,
@@ -29,6 +29,7 @@ from tdpservice.parsers.test.factories import DataFileSummaryFactory
 from tdpservice.scheduling.management.commands import backup_db
 from tdpservice.search_indexes.management.commands import clean_and_reparse
 from tdpservice.search_indexes.models.reparse_meta import ReparseMeta
+from tdpservice.search_indexes.models.tanf import TANF_T1, TANF_T2, TANF_T3
 from tdpservice.search_indexes.reparse import clean_reparse
 from tdpservice.search_indexes.tasks import prettify_time_delta
 from tdpservice.search_indexes.utils import (
@@ -68,13 +69,22 @@ def cat4_edge_case_file(stt_user, stt):
 
 
 @pytest.fixture
-def big_file(stt_user, stt):
-    """Fixture for ADS.E2J.FTP1.TS06."""
-    file = util.create_test_datafile("ADS.E2J.FTP1.TS06", stt_user, stt)
-    file.year = 2022
-    file.quarter = "Q1"
-    file.save()
-    return file
+def datafile(stt_user, stt):
+    """Lightweight DataFile fixture for tests that only need a DataFile DB row."""
+    return DataFileFactory.create(user=stt_user, stt=stt, year=2022, quarter="Q1")
+
+
+@pytest.fixture
+def seeded_tanf_datafile(datafile):
+    """Lightweight 2022 Q1 TANF DataFile with 3 seeded records (no large file parse)."""
+    DataFileSummaryFactory.create(
+        datafile=datafile, status=DataFileSummary.Status.ACCEPTED
+    )
+    TANF_T1.objects.create(datafile=datafile, line_number=1)
+    TANF_T2.objects.create(datafile=datafile, line_number=2)
+    TANF_T3.objects.create(datafile=datafile, line_number=3)
+    record_synthetic_import_completed(datafile)
+    return datafile
 
 
 @pytest.fixture
@@ -127,51 +137,21 @@ def log_context():
     return context
 
 
-def parse_files(summary, f1, f2, f3, f4):
-    """Parse all files."""
-    summary.datafile = f1
-    parser = ParserFactory.get_instance(
-        datafile=f1,
-        dfs=summary,
-        section=f1.section.name,
-        program_type=f1.program.code,
-    )
-    parser.parse_and_validate()
+def parse_files(summary, f1, f2, f3, seeded_f4):
+    """Parse small fixture files and include a pre-seeded 2022 Q1 TANF datafile."""
+    for f in (f1, f2, f3):
+        summary.datafile = f
+        parser = ParserFactory.get_instance(
+            datafile=f,
+            dfs=summary,
+            section=f.section.name,
+            program_type=f.program.code,
+        )
+        parser.parse_and_validate()
+        f.save()
+        record_synthetic_import_completed(f)
 
-    summary.datafile = f2
-    parser = ParserFactory.get_instance(
-        datafile=f2,
-        dfs=summary,
-        section=f2.section.name,
-        program_type=f2.program.code,
-    )
-    parser.parse_and_validate()
-
-    summary.datafile = f3
-    parser = ParserFactory.get_instance(
-        datafile=f3,
-        dfs=summary,
-        section=f3.section.name,
-        program_type=f3.program.code,
-    )
-    parser.parse_and_validate()
-
-    summary.datafile = f4
-    parser = ParserFactory.get_instance(
-        datafile=f4,
-        dfs=summary,
-        section=f4.section.name,
-        program_type=f4.program.code,
-    )
-    parser.parse_and_validate()
-
-    f1.save()
-    f2.save()
-    f3.save()
-    f4.save()
-    for data_file in (f1, f2, f3, f4):
-        record_synthetic_import_completed(data_file)
-    return [f1.pk, f2.pk, f3.pk, f4.pk]
+    return [f1.pk, f2.pk, f3.pk, seeded_f4.pk]
 
 
 @pytest.mark.django_db
@@ -179,7 +159,7 @@ def test_count_total_num_records(
     log_context,
     dfs,
     cat4_edge_case_file,
-    big_file,
+    seeded_tanf_datafile,
     small_ssp_section1_datafile,
     tribal_section_1_file,
 ):
@@ -187,37 +167,25 @@ def test_count_total_num_records(
     parse_files(
         dfs,
         cat4_edge_case_file,
-        big_file,
         small_ssp_section1_datafile,
         tribal_section_1_file,
+        seeded_tanf_datafile,
     )
 
-    assert 3104 == count_total_num_records(log_context)
+    assert 34 == count_total_num_records(log_context)
     cat4_edge_case_file.delete()
-    assert 3096 == count_total_num_records(log_context)
+    assert 26 == count_total_num_records(log_context)
 
 
 @pytest.mark.django_db
 def test_reparse_backup_succeed(
+    tmp_path,
     log_context,
-    dfs,
-    cat4_edge_case_file,
-    big_file,
-    small_ssp_section1_datafile,
-    tribal_section_1_file,
+    seeded_tanf_datafile,
 ):
     """Verify a backup is created with the correct size."""
-    parse_files(
-        dfs,
-        cat4_edge_case_file,
-        big_file,
-        small_ssp_section1_datafile,
-        tribal_section_1_file,
-    )
-
-    file_name = "/tmp/test_reparse.pg"
+    file_name = str(tmp_path / "test_reparse.pg")
     backup(file_name, log_context)
-    time.sleep(10)
 
     file_size = os.path.getsize(file_name)
     assert file_size > 160000
@@ -226,27 +194,15 @@ def test_reparse_backup_succeed(
 @pytest.mark.django_db
 def test_reparse_backup_fail(
     mocker,
+    tmp_path,
     log_context,
-    dfs,
-    cat4_edge_case_file,
-    big_file,
-    small_ssp_section1_datafile,
-    tribal_section_1_file,
 ):
-    """Verify a backup is created with the correct size."""
-    parse_files(
-        dfs,
-        cat4_edge_case_file,
-        big_file,
-        small_ssp_section1_datafile,
-        tribal_section_1_file,
-    )
-
+    """Verify backup failure raises an exception."""
     mocker.patch(
         "tdpservice.search_indexes.utils.backup",
         side_effect=Exception("Backup exception"),
     )
-    file_name = "/tmp/test_reparse.pg"
+    file_name = str(tmp_path / "test_reparse.pg")
     with pytest.raises(Exception):
         backup(file_name, log_context)
         assert os.path.exists(file_name) is False
@@ -262,7 +218,7 @@ def test_delete_associated_models(
     log_context,
     dfs,
     cat4_edge_case_file,
-    big_file,
+    seeded_tanf_datafile,
     small_ssp_section1_datafile,
     tribal_section_1_file,
 ):
@@ -270,12 +226,12 @@ def test_delete_associated_models(
     ids = parse_files(
         dfs,
         cat4_edge_case_file,
-        big_file,
         small_ssp_section1_datafile,
         tribal_section_1_file,
+        seeded_tanf_datafile,
     )
 
-    assert 3104 == count_total_num_records(log_context)
+    assert 34 == count_total_num_records(log_context)
 
     class Fake:
         pass
@@ -383,28 +339,10 @@ def test_handle_files_exceptions(mocker, log_context, exc_msg, exception_type):
 
 
 @pytest.mark.django_db
-def test_timeout_calculation(
-    log_context,
-    dfs,
-    cat4_edge_case_file,
-    big_file,
-    small_ssp_section1_datafile,
-    tribal_section_1_file,
-):
+def test_timeout_calculation():
     """Verify calculated timeout."""
-    ids = parse_files(
-        dfs,
-        cat4_edge_case_file,
-        big_file,
-        small_ssp_section1_datafile,
-        tribal_section_1_file,
-    )
-
-    num_records = count_total_num_records(log_context)
-
-    assert calculate_timeout(len(ids), num_records).seconds == 43
-
-    assert calculate_timeout(len(ids), 50).seconds == 40
+    assert calculate_timeout(4, 3104).seconds == 43
+    assert calculate_timeout(4, 50).seconds == 40
 
 
 @pytest.mark.django_db
@@ -416,7 +354,7 @@ def test_reparse_dunce():
 
 
 @pytest.mark.django_db
-def test_reparse_sequential(log_context, big_file):
+def test_reparse_sequential(log_context, datafile):
     """Test reparse _assert_sequential_execution."""
     assert True is assert_sequential_execution(log_context)
 
@@ -428,7 +366,7 @@ def test_reparse_sequential(log_context, big_file):
         "safely execute reparse, please fix manually."
     )
 
-    big_file.reparses.add(meta)
+    datafile.reparses.add(meta)
     meta.timeout_at = timezone.now() + timedelta(seconds=100)
     meta.save()
     assert False is assert_sequential_execution(log_context)
@@ -454,7 +392,7 @@ def test_reparse_quarter_and_year(
     mocker,
     dfs,
     cat4_edge_case_file,
-    big_file,
+    seeded_tanf_datafile,
     small_ssp_section1_datafile,
     tribal_section_1_file,
 ):
@@ -462,9 +400,9 @@ def test_reparse_quarter_and_year(
     parse_files(
         dfs,
         cat4_edge_case_file,
-        big_file,
         small_ssp_section1_datafile,
         tribal_section_1_file,
+        seeded_tanf_datafile,
     )
     cmd = clean_and_reparse.Command()
 
@@ -475,7 +413,7 @@ def test_reparse_quarter_and_year(
 
     latest = ReparseMeta.objects.select_for_update().latest("pk")
     assert latest.num_files == 2
-    assert latest.num_records_deleted == 3077
+    assert latest.num_records_deleted == 7
 
 
 @pytest.mark.django_db()
@@ -483,7 +421,7 @@ def test_reparse_quarter(
     mocker,
     dfs,
     cat4_edge_case_file,
-    big_file,
+    seeded_tanf_datafile,
     small_ssp_section1_datafile,
     tribal_section_1_file,
 ):
@@ -491,9 +429,9 @@ def test_reparse_quarter(
     parse_files(
         dfs,
         cat4_edge_case_file,
-        big_file,
         small_ssp_section1_datafile,
         tribal_section_1_file,
+        seeded_tanf_datafile,
     )
     cmd = clean_and_reparse.Command()
 
@@ -504,7 +442,7 @@ def test_reparse_quarter(
 
     latest = ReparseMeta.objects.select_for_update().latest("pk")
     assert latest.num_files == 4
-    assert latest.num_records_deleted == 3104
+    assert latest.num_records_deleted == 34
 
 
 @pytest.mark.django_db()
@@ -512,7 +450,7 @@ def test_reparse_year(
     mocker,
     dfs,
     cat4_edge_case_file,
-    big_file,
+    seeded_tanf_datafile,
     small_ssp_section1_datafile,
     tribal_section_1_file,
 ):
@@ -520,9 +458,9 @@ def test_reparse_year(
     parse_files(
         dfs,
         cat4_edge_case_file,
-        big_file,
         small_ssp_section1_datafile,
         tribal_section_1_file,
+        seeded_tanf_datafile,
     )
     cmd = clean_and_reparse.Command()
 
@@ -541,7 +479,7 @@ def test_reparse_all(
     mocker,
     dfs,
     cat4_edge_case_file,
-    big_file,
+    seeded_tanf_datafile,
     small_ssp_section1_datafile,
     tribal_section_1_file,
 ):
@@ -549,9 +487,9 @@ def test_reparse_all(
     parse_files(
         dfs,
         cat4_edge_case_file,
-        big_file,
         small_ssp_section1_datafile,
         tribal_section_1_file,
+        seeded_tanf_datafile,
     )
     cmd = clean_and_reparse.Command()
 
@@ -562,7 +500,7 @@ def test_reparse_all(
 
     latest = ReparseMeta.objects.select_for_update().latest("pk")
     assert latest.num_files == 4
-    assert latest.num_records_deleted == 3104
+    assert latest.num_records_deleted == 34
 
 
 @pytest.mark.django_db()
@@ -595,22 +533,22 @@ def test_reparse_no_files(mocker):
 @pytest.mark.parametrize(
     "run_status", [ETLPipelineRun.Status.PENDING, ETLPipelineRun.Status.RUNNING]
 )
-def test_reparse_command_rejects_active_pipeline_source(big_file, status, run_status):
+def test_reparse_command_rejects_active_pipeline_source(datafile, status, run_status):
     """Direct reparse command cannot overlap active ETL source snapshots."""
-    big_file.state = (
+    datafile.state = (
         SubmissionState.PARSE_COMPLETED
         if status == DataFileSummary.Status.ACCEPTED
         else SubmissionState.PARSED_WITH_ERRORS
     )
-    big_file.save(update_fields=["state"])
-    DataFileSummaryFactory(datafile=big_file, status=status)
-    run = _active_pipeline_run_for_datafile(big_file)
+    datafile.save(update_fields=["state"])
+    DataFileSummaryFactory(datafile=datafile, status=status)
+    run = _active_pipeline_run_for_datafile(datafile)
     run.status = run_status
     run.save(update_fields=["status"])
     cmd = clean_and_reparse.Command()
 
-    with pytest.raises(ActivePipelineDataFileOverlapError, match=str(big_file.id)):
-        cmd.handle(files=[str(big_file.id)], testing=True)
+    with pytest.raises(ActivePipelineDataFileOverlapError, match=str(datafile.id)):
+        cmd.handle(files=[str(datafile.id)], testing=True)
 
     assert ReparseMeta.objects.count() == 0
 
@@ -627,34 +565,34 @@ def test_reparse_command_rejects_active_pipeline_source(big_file, status, run_st
 @pytest.mark.parametrize(
     "run_status", [ETLPipelineRun.Status.PENDING, ETLPipelineRun.Status.RUNNING]
 )
-def test_clean_reparse_rejects_active_pipeline_source(big_file, status, run_status):
+def test_clean_reparse_rejects_active_pipeline_source(datafile, status, run_status):
     """Worker reparse path cannot overlap active ETL source snapshots."""
-    big_file.state = (
+    datafile.state = (
         SubmissionState.PARSE_COMPLETED
         if status == DataFileSummary.Status.ACCEPTED
         else SubmissionState.PARSED_WITH_ERRORS
     )
-    big_file.save(update_fields=["state"])
-    DataFileSummaryFactory(datafile=big_file, status=status)
-    run = _active_pipeline_run_for_datafile(big_file)
+    datafile.save(update_fields=["state"])
+    DataFileSummaryFactory(datafile=datafile, status=status)
+    run = _active_pipeline_run_for_datafile(datafile)
     run.status = run_status
     run.save(update_fields=["status"])
 
-    with pytest.raises(ActivePipelineDataFileOverlapError, match=str(big_file.id)):
-        clean_reparse([str(big_file.id)])
+    with pytest.raises(ActivePipelineDataFileOverlapError, match=str(datafile.id)):
+        clean_reparse([str(datafile.id)])
 
     assert ReparseMeta.objects.count() == 0
 
 
 @pytest.mark.django_db()
-def test_mm_all_files_done(big_file):
+def test_mm_all_files_done(datafile):
     """Test meta model all files done."""
     meta_model = ReparseMeta.objects.create()
-    big_file.reparses.add(meta_model)
+    datafile.reparses.add(meta_model)
     assert ReparseMeta.assert_all_files_done(meta_model) is False
 
     fm = ReparseFileMeta.objects.get(
-        data_file_id=big_file.pk, reparse_meta_id=meta_model.pk
+        data_file_id=datafile.pk, reparse_meta_id=meta_model.pk
     )
     fm.finished = True
     fm.save()
@@ -662,11 +600,11 @@ def test_mm_all_files_done(big_file):
 
 
 @pytest.mark.django_db()
-def test_mm_files_completed(big_file):
+def test_mm_files_completed(datafile):
     """Test meta model increment files completed."""
     meta_model = ReparseMeta.objects.create(all=True)
-    big_file.reparses.add(meta_model)
-    big_file.save()
+    datafile.reparses.add(meta_model)
+    datafile.save()
 
     meta_model = ReparseMeta.get_latest()
     assert meta_model.is_finished is False
@@ -676,7 +614,7 @@ def test_mm_files_completed(big_file):
     assert ReparseMeta.assert_all_files_done(meta_model) is False
 
     fm = ReparseFileMeta.objects.get(
-        data_file_id=big_file.pk, reparse_meta_id=meta_model.pk
+        data_file_id=datafile.pk, reparse_meta_id=meta_model.pk
     )
     fm.finished = True
     fm.success = True
@@ -693,11 +631,11 @@ def test_mm_files_completed(big_file):
 
 
 @pytest.mark.django_db()
-def test_mm_files_failed(big_file):
+def test_mm_files_failed(datafile):
     """Test meta model increment files failed."""
     meta_model = ReparseMeta.objects.create(all=True)
-    big_file.reparses.add(meta_model)
-    big_file.save()
+    datafile.reparses.add(meta_model)
+    datafile.save()
 
     meta_model = ReparseMeta.get_latest()
     assert meta_model.is_finished is False
@@ -706,7 +644,7 @@ def test_mm_files_failed(big_file):
     assert ReparseMeta.assert_all_files_done(meta_model) is False
 
     fm = ReparseFileMeta.objects.get(
-        data_file_id=big_file.pk, reparse_meta_id=meta_model.pk
+        data_file_id=datafile.pk, reparse_meta_id=meta_model.pk
     )
     fm.finished = True
     fm.save()
@@ -721,17 +659,17 @@ def test_mm_files_failed(big_file):
 
 
 @pytest.mark.django_db()
-def test_mm_increment_records_created(big_file):
+def test_mm_increment_records_created(datafile):
     """Test meta model increment records created."""
     meta_model = ReparseMeta.objects.create(all=True)
-    big_file.reparses.add(meta_model)
-    big_file.save()
+    datafile.reparses.add(meta_model)
+    datafile.save()
 
     meta_model = ReparseMeta.get_latest()
     assert meta_model.num_records_created == 0
 
     fm = ReparseFileMeta.objects.get(
-        data_file_id=big_file.pk, reparse_meta_id=meta_model.pk
+        data_file_id=datafile.pk, reparse_meta_id=meta_model.pk
     )
     fm.finished = True
     fm.success = True
@@ -753,15 +691,15 @@ def test_mm_get_latest():
 
 
 @pytest.mark.django_db()
-def test_mm_file_counts_match(big_file):
+def test_mm_file_counts_match(datafile):
     """Test meta model file counts match."""
     meta_model = ReparseMeta.objects.create()
-    big_file.reparses.add(meta_model)
-    big_file.save()
+    datafile.reparses.add(meta_model)
+    datafile.save()
     assert ReparseMeta.file_counts_match(meta_model) is False
 
     fm = ReparseFileMeta.objects.get(
-        data_file_id=big_file.pk, reparse_meta_id=meta_model.pk
+        data_file_id=datafile.pk, reparse_meta_id=meta_model.pk
     )
     fm.finished = True
     fm.save()
@@ -770,14 +708,14 @@ def test_mm_file_counts_match(big_file):
 
 @pytest.mark.django_db()
 def test_handle_datafiles_persists_previous_summary_status(
-    monkeypatch, big_file, log_context
+    monkeypatch, datafile, log_context
 ):
     """Store the pre-reparse DataFileSummary status on the file meta row."""
     meta_model = ReparseMeta.objects.create(db_backup_location="s3://backup")
     delay_calls = []
 
-    record_synthetic_import_completed(big_file)
-    prepare_datafile_for_reparse(big_file)
+    record_synthetic_import_completed(datafile)
+    prepare_datafile_for_reparse(datafile)
 
     monkeypatch.setattr(
         "tdpservice.search_indexes.reparse.parser_task.parse.delay",
@@ -789,19 +727,19 @@ def test_handle_datafiles_persists_previous_summary_status(
     from tdpservice.search_indexes.reparse import handle_datafiles
 
     handle_datafiles(
-        [big_file],
+        [datafile],
         meta_model,
         log_context,
-        {big_file.pk: DataFileSummary.Status.ACCEPTED},
+        {datafile.pk: DataFileSummary.Status.ACCEPTED},
     )
 
     file_meta = ReparseFileMeta.objects.get(
-        data_file_id=big_file.pk, reparse_meta_id=meta_model.pk
+        data_file_id=datafile.pk, reparse_meta_id=meta_model.pk
     )
 
     assert file_meta.previous_summary_status == DataFileSummary.Status.ACCEPTED
     assert [(file_id, reparse_id) for file_id, reparse_id, _ in delay_calls] == [
-        (big_file.pk, meta_model.pk)
+        (datafile.pk, meta_model.pk)
     ]
 
 
@@ -828,19 +766,19 @@ def test_db_backup_cloud(mocker):
 
 
 @pytest.mark.django_db()
-def test_reparse_finished_success_false_before_file_queue(big_file):
+def test_reparse_finished_success_false_before_file_queue(datafile):
     """Test is_finished and is_success are False if no files added."""
     meta_model = ReparseMeta.objects.create()
     assert meta_model.is_finished is False
     assert meta_model.is_success is False
 
-    big_file.reparses.add(meta_model)
-    big_file.save()
+    datafile.reparses.add(meta_model)
+    datafile.save()
     assert meta_model.is_finished is False
     assert meta_model.is_success is False
 
     fm = ReparseFileMeta.objects.get(
-        data_file_id=big_file.pk, reparse_meta_id=meta_model.pk
+        data_file_id=datafile.pk, reparse_meta_id=meta_model.pk
     )
     fm.finished = True
     fm.save()
