@@ -323,14 +323,19 @@ def test_oidc_logout_with_token(api_client):
 
 
 @pytest.mark.django_db
-def test_auth_update(api_client, user):
+def test_auth_update(api_client, user, mocker):
     """Test session update."""
     api_client.login(username=user.username, password="test_password")
+
+    t1 = datetime.datetime(2099, 1, 1, 12, 0, 0)
+    t2 = t1 + datetime.timedelta(seconds=1)
+    mock_dt = mocker.patch("tdpservice.users.api.middleware.datetime")
+    mock_dt.datetime.now.side_effect = [t1, t2]
+    mock_dt.timedelta = datetime.timedelta
 
     api_client.get("/v1/auth_check")
     c1 = api_client.cookies.get("id_token")
     e1 = datetime.datetime.strptime(c1["expires"], "%a, %d %b %Y %H:%M:%S %Z")
-    time.sleep(1)
 
     api_client.get("/v1/auth_check")
     c2 = api_client.cookies.get("id_token")
