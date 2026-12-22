@@ -56,7 +56,7 @@ function ResourceCards() {
                 buttonId="viewLayoutsButton"
                 title="Transmission File Layouts & Edits"
                 body="All transmission file layouts and edits (i.e. error codes) for TANF and SSP-MOE data reporting."
-                link="https://www.acf.hhs.gov/ofa/policy-guidance/final-tanf-ssp-moe-data-reporting-system-transmission-files-layouts-and-edits"
+                link="/help/resources/transmission-file-layouts-and-edits"
                 linkText="View Layouts & Edits"
               />
             </li>
@@ -65,7 +65,7 @@ function ResourceCards() {
                 buttonId="viewTribalCodingInstructions"
                 title="Tribal TANF Data Coding Instructions"
                 body="File coding instructions addressing each data point that Tribal TANF grantees are required to report upon."
-                link="https://acf.gov/sites/default/files/documents/ofa/tribal-tanf-data-report-instructions-valid-thru-2028-09.pdf"
+                link="/help/resources/tribal-tanf-coding-instructions"
                 linkText="View Tribal TANF Coding Instructions"
               />
             </li>
@@ -74,7 +74,7 @@ function ResourceCards() {
                 buttonId="viewACFFormInstructions"
                 title="ACF-199 and ACF-209 Instructions"
                 body="Instructions and definitions for completion of forms ACF-199 (TANF Data Report) and ACF-209 (SSP-MOE Data Report)."
-                link="https://acf.gov/sites/default/files/documents/ofa/acf-199209-TANFSSP-data-report-instructions-valid-thru-2028-12.pdf"
+                link="/help/resources/tanf-ssp-coding-instructions"
                 linkText="View ACF Form Instructions"
               />
             </li>

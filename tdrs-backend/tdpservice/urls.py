@@ -13,7 +13,7 @@ from drf_yasg.views import get_schema_view
 from rest_framework.permissions import AllowAny
 from rest_framework.routers import DefaultRouter
 
-from .core.views import FeatureFlagViewset, write_logs
+from .core.views import FeatureFlagViewset, ResourceLinkRedirectView, write_logs
 from .users.admin_views import AdminUserViewSet
 from .users.api.authorization_check import (
     AdminAuthorizationCheck,
@@ -157,6 +157,11 @@ urlpatterns = [
         "plg_auth_check/",
         PlgAuthorizationCheck.as_view(),
         name="plg-authorization-check",
+    ),
+    re_path(
+        r"^help/resources/(?P<slug>[a-z0-9-]+)/?$",
+        ResourceLinkRedirectView.as_view(),
+        name="resource-link-redirect",
     ),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
 
