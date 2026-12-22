@@ -18,20 +18,18 @@ def test_user_string_representation(user):
 @pytest.mark.django_db
 def test_regional_user_cannot_have_stt(regional_user, stt):
     """Test that an error will be thrown if an stt is set on a regional user."""
-    with pytest.raises(ValidationError):
-        regional_user.stt = stt
+    regional_user.stt = stt
 
-        regional_user.clean()
+    with pytest.raises(ValidationError):
         regional_user.save()
 
 
 @pytest.mark.django_db
 def test_data_analyst_cannot_have_region(data_analyst, region):
     """Test that an error will be thrown if a region is set on a data analyst user."""
-    with pytest.raises(ValidationError):
-        data_analyst.regions.add(region)
+    data_analyst.regions.add(region)
 
-        data_analyst.clean()
+    with pytest.raises(ValidationError):
         data_analyst.save()
 
 

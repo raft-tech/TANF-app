@@ -1,7 +1,6 @@
 """Test cases for reparse functions."""
 
 import os
-import time
 from datetime import timedelta
 
 from django.conf import settings
@@ -29,7 +28,7 @@ from tdpservice.parsers.test.factories import DataFileSummaryFactory
 from tdpservice.scheduling.management.commands import backup_db
 from tdpservice.search_indexes.management.commands import clean_and_reparse
 from tdpservice.search_indexes.models.reparse_meta import ReparseMeta
-from tdpservice.search_indexes.reparse import clean_reparse
+from tdpservice.search_indexes.reparse import clean_reparse, handle_datafiles
 from tdpservice.search_indexes.tasks import prettify_time_delta
 from tdpservice.search_indexes.utils import (
     assert_sequential_execution,
@@ -37,6 +36,8 @@ from tdpservice.search_indexes.utils import (
     calculate_timeout,
     count_total_num_records,
     delete_associated_models,
+    delete_errors,
+    delete_summaries,
 )
 from tdpservice.users.models import User
 
@@ -199,6 +200,7 @@ def test_count_total_num_records(
 
 @pytest.mark.django_db
 def test_reparse_backup_succeed(
+    tmp_path,
     log_context,
     dfs,
     cat4_edge_case_file,
@@ -215,9 +217,8 @@ def test_reparse_backup_succeed(
         tribal_section_1_file,
     )
 
-    file_name = "/tmp/test_reparse.pg"
+    file_name = str(tmp_path / "test_reparse.pg")
     backup(file_name, log_context)
-    time.sleep(10)
 
     file_size = os.path.getsize(file_name)
     assert file_size > 160000
@@ -226,6 +227,7 @@ def test_reparse_backup_succeed(
 @pytest.mark.django_db
 def test_reparse_backup_fail(
     mocker,
+    tmp_path,
     log_context,
     dfs,
     cat4_edge_case_file,
@@ -233,7 +235,7 @@ def test_reparse_backup_fail(
     small_ssp_section1_datafile,
     tribal_section_1_file,
 ):
-    """Verify a backup is created with the correct size."""
+    """Verify a backup failure logs the expected message and does not leave a file."""
     parse_files(
         dfs,
         cat4_edge_case_file,
@@ -243,18 +245,19 @@ def test_reparse_backup_fail(
     )
 
     mocker.patch(
-        "tdpservice.search_indexes.utils.backup",
+        "tdpservice.search_indexes.utils.call_command",
         side_effect=Exception("Backup exception"),
     )
-    file_name = "/tmp/test_reparse.pg"
-    with pytest.raises(Exception):
+    file_name = str(tmp_path / "test_reparse.pg")
+    with pytest.raises(Exception, match="Backup exception"):
         backup(file_name, log_context)
-        assert os.path.exists(file_name) is False
-        exception_msg = LogEntry.objects.latest("pk").change_message
-        assert exception_msg == (
-            "Database backup FAILED. Clean and reparse NOT executed. Database "
-            "is CONSISTENT!"
-        )
+
+    assert os.path.exists(file_name) is False
+    exception_msg = LogEntry.objects.latest("pk").change_message
+    assert exception_msg == (
+        "Database backup FAILED. Clean and reparse NOT executed. Database "
+        "is CONSISTENT!"
+    )
 
 
 @pytest.mark.django_db
@@ -308,14 +311,15 @@ def test_delete_associated_models(
 @pytest.mark.django_db
 def test_delete_summaries_exceptions(mocker, log_context, exc_msg, exception_type):
     """Test summary exception handling."""
-    mocked_delete_summaries = mocker.patch(
-        "tdpservice.search_indexes.utils.delete_summaries",
+    mocker.patch(
+        "tdpservice.search_indexes.utils.DataFileSummary.objects.filter",
         side_effect=exception_type("Summary delete exception"),
     )
     with pytest.raises(exception_type):
-        mocked_delete_summaries([], log_context)
-        exception_msg = LogEntry.objects.latest("pk").change_message
-        assert exception_msg == exc_msg
+        delete_summaries([], log_context)
+
+    exception_msg = LogEntry.objects.latest("pk").change_message
+    assert exception_msg == exc_msg
 
 
 @pytest.mark.parametrize(
@@ -340,14 +344,15 @@ def test_delete_summaries_exceptions(mocker, log_context, exc_msg, exception_typ
 @pytest.mark.django_db
 def test_delete_errors_exceptions(mocker, log_context, exc_msg, exception_type):
     """Test error exception handling."""
-    mocked_delete_errors = mocker.patch(
-        "tdpservice.search_indexes.utils.delete_errors",
+    mocker.patch(
+        "tdpservice.search_indexes.utils.ParserError.objects.filter",
         side_effect=exception_type("Error delete exception"),
     )
     with pytest.raises(exception_type):
-        mocked_delete_errors([], log_context)
-        exception_msg = LogEntry.objects.latest("pk").change_message
-        assert exception_msg == exc_msg
+        delete_errors([], log_context)
+
+    exception_msg = LogEntry.objects.latest("pk").change_message
+    assert exception_msg == exc_msg
 
 
 @pytest.mark.parametrize(
@@ -372,14 +377,15 @@ def test_delete_errors_exceptions(mocker, log_context, exc_msg, exception_type):
 @pytest.mark.django_db
 def test_handle_files_exceptions(mocker, log_context, exc_msg, exception_type):
     """Test error exception handling."""
-    mocked_handle_datafiles = mocker.patch(
-        "tdpservice.search_indexes.reparse.handle_datafiles",
+    mocker.patch(
+        "tdpservice.search_indexes.reparse.ReparseFileMeta.objects.create",
         side_effect=exception_type("Files exception"),
     )
     with pytest.raises(exception_type):
-        mocked_handle_datafiles([], None, log_context)
-        exception_msg = LogEntry.objects.latest("pk").change_message
-        assert exception_msg == exc_msg
+        handle_datafiles([mocker.MagicMock(pk=1)], mocker.MagicMock(pk=1), log_context)
+
+    exception_msg = LogEntry.objects.latest("pk").change_message
+    assert exception_msg == exc_msg
 
 
 @pytest.mark.django_db
