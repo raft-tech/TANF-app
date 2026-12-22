@@ -2,6 +2,7 @@
 
 import random
 import uuid
+from typing import Any
 
 from django.conf import settings
 from django.contrib.auth.models import Group, Permission
@@ -16,6 +17,11 @@ from django.dispatch import receiver
 
 from simple_history import register
 from simple_history.models import HistoricalRecords
+
+from tdpservice.core.feature_flag_scheduling import (
+    evaluate_feature_config,
+    parse_scheduled_removals,
+)
 
 # Register Django Group models for change tracking
 register(Group, app=__package__, m2m_fields=["permissions"])
@@ -160,7 +166,7 @@ class FeatureFlag(models.Model):
         return f"{self.feature_name} ({status})"
 
     def clean(self) -> None:
-        """Validate fields that depend on the selected flag type."""
+        """Validate the flag type and any scheduled configuration changes."""
         super().clean()
 
         if self.type == self.Type.RANDOM_ROLLOUT and self.rollout_percentage is None:
@@ -180,6 +186,15 @@ class FeatureFlag(models.Model):
                     )
                 }
             )
+
+        try:
+            parse_scheduled_removals(self.config)
+        except ValueError as error:
+            raise ValidationError({"config": str(error)}) from error
+
+    def get_effective_config(self) -> Any:
+        """Return the configuration after applying scheduled removals."""
+        return evaluate_feature_config(self.config)
 
     def is_enabled(self, random_value: float | None = None) -> bool:
         """Return whether this request should use the feature."""

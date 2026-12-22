@@ -47,7 +47,7 @@ def test_search_index_admin_uses_heavy_table_pagination():
 def test_reparse_meta_change_view_displays_record_totals_once(client, admin_user):
     """Reparse record totals are not duplicated on the admin change page."""
     reparse_meta = ReparseMeta.objects.create(db_backup_location="/tmp/backup.pg")
-    client.login(username=admin_user.username, password="test_password")
+    client.force_login(admin_user)
 
     response = client.get(
         reverse("admin:search_indexes_reparsemeta_change", args=(reparse_meta.id,))
