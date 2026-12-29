@@ -9,6 +9,7 @@ class FeatureFlagSerializer(serializers.ModelSerializer):
     """FeatureFlag serializer."""
 
     enabled = serializers.SerializerMethodField()
+    config = serializers.JSONField(source="get_effective_config", read_only=True)
 
     def get_enabled(self, obj: FeatureFlag) -> bool:
         """Evaluate the flag for the current request."""

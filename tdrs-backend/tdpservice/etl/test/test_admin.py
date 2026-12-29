@@ -42,7 +42,7 @@ def test_pipeline_run_admin_add_creates_and_enqueues_pipeline_run(
     mocker,
 ):
     """Admin additions use the validated pipeline creation and launch flow."""
-    assert client.login(username=admin_staff_user.username, password="test_password")
+    client.force_login(admin_staff_user)
 
     enqueue_pipeline_run = mocker.patch("tdpservice.etl.admin.enqueue_pipeline_run")
     with django_capture_on_commit_callbacks(execute=True):
@@ -84,7 +84,7 @@ def test_pipeline_run_admin_add_creates_and_enqueues_pipeline_run(
 @pytest.mark.django_db
 def test_pipeline_run_admin_add_rejects_invalid_parameters(client, admin_staff_user):
     """Admin additions display pipeline parameter validation errors."""
-    assert client.login(username=admin_staff_user.username, password="test_password")
+    client.force_login(admin_staff_user)
 
     response = client.post(
         reverse("admin:etl_etlpipelinerun_add"),
@@ -108,7 +108,7 @@ def test_pipeline_run_admin_add_rejects_invalid_parameters(client, admin_staff_u
 def test_pipeline_run_admin_add_rejects_active_duplicate(client, admin_staff_user):
     """Admin additions report an active run conflict without creating a duplicate."""
     pipeline_run = _create_pipeline_run()
-    assert client.login(username=admin_staff_user.username, password="test_password")
+    client.force_login(admin_staff_user)
 
     response = client.post(
         reverse("admin:etl_etlpipelinerun_add"),
@@ -208,7 +208,7 @@ def test_pipeline_run_admin_final_output_link_opens_filtered_admin_table(
     link = str(pipeline_run_admin.final_output_link(pipeline_run))
     match = re.search("href='([^']+)'", link)
     assert match is not None
-    assert client.login(username=admin_staff_user.username, password="test_password")
+    client.force_login(admin_staff_user)
 
     response = client.get(unescape(match.group(1)))
 

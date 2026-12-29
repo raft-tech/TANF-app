@@ -50,6 +50,9 @@
       - checkout
       - docker-set-registry-owner
       - docker-compose-check
+      - run:
+          name: Validate Prometheus and Alertmanager rules and routes
+          command: bash ./tdrs-backend/plg/test-alerts.sh
       - docker-compose-up-backend
       - run:
           name: Execute Python Linting Test
@@ -59,8 +62,13 @@
       - run:
           name: Run Unit Tests And Create Code Coverage Report
           command: |
-            cd tdrs-backend;
-            docker-compose run --rm web bash -c "./wait_for_services.sh && pytest --cov-report=xml"
+            cd tdrs-backend
+            docker-compose run --rm web bash -ec '
+              apt-get update -qq
+              apt-get install -y --no-install-recommends redis-server openssl procps
+              ./wait_for_services.sh
+              python -m pytest --cov-report=xml
+            '
       - run:
           name: Run ETL integration tests
           command: |

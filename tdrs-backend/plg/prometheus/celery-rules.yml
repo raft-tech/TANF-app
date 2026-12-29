@@ -1,0 +1,42 @@
+groups:
+  - name: celery.availability
+    rules:
+      - alert: CeleryExporterUnavailable
+        expr: up{service="tdp-celery"} == 0
+        for: 2m
+        labels:
+          severity: '{{ if eq $labels.env "production" }}ERROR{{ else }}WARNING{{ end }}'
+        annotations:
+          summary: "Prometheus cannot scrape the Celery exporter for {{ $labels.job }}."
+          description: "Scrapes of {{ $labels.instance }} have failed for at least 2 minutes. Check the Prometheus target error and exporter logs, and verify worker responsiveness separately."
+      - alert: CeleryWorkerDown
+        expr: |
+          (celery_active_worker_count{service="tdp-celery"} < 1)
+          and on (env, job, instance, queue_name) (celery_expected_queue{service="tdp-celery"} == 1)
+          and on (env, job, instance) (up{service="tdp-celery"} == 1)
+        for: 10m
+        labels:
+          severity: '{{ if eq $labels.env "production" }}ERROR{{ else }}WARNING{{ end }}'
+        annotations:
+          summary: "No Celery workers are responding for {{ $labels.job }}/{{ $labels.queue_name }}."
+          description: "The exporter reports zero responding workers on the expected queue {{ $labels.queue_name }} for at least 10 minutes. Check the worker processes and their queue bindings."
+      - alert: CeleryWorkerMetricsMissing
+        expr: |
+          (
+            (up{service="tdp-celery"} == 1)
+            unless on (env, job, instance) (celery_expected_queue{service="tdp-celery"} == 1)
+          )
+          or
+          (
+            (
+              (celery_expected_queue{service="tdp-celery"} == 1)
+              unless on (env, job, instance, queue_name) celery_active_worker_count{service="tdp-celery"}
+            )
+            and on (env, job, instance) (up{service="tdp-celery"} == 1)
+          )
+        for: 5m
+        labels:
+          severity: '{{ if eq $labels.env "production" }}ERROR{{ else }}WARNING{{ end }}'
+        annotations:
+          summary: "Celery worker metrics are missing for {{ $labels.job }}."
+          description: "Scrapes of {{ $labels.instance }} succeed, but {{ if $labels.queue_name }}the worker count for {{ $labels.queue_name }} is missing{{ else }}no expected queues are reported{{ end }} for at least 5 minutes. Check the deployed exporter and its metrics configuration."

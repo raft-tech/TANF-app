@@ -44,7 +44,7 @@ def feedback_payload():
 @pytest.mark.django_db
 def test_request_access_get_returns_405(api_client, data_analyst):
     """Reject GET request for request_access action."""
-    api_client.login(username=data_analyst.username, password="test_password")
+    api_client.force_login(data_analyst)
 
     response = api_client.get("/v1/users/request_access/")
 
@@ -61,7 +61,7 @@ def test_request_access_sets_stt_and_permission(api_client, data_analyst):
         defaults={"name": "Has FRA Access"},
     )
 
-    api_client.login(username=data_analyst.username, password="test_password")
+    api_client.force_login(data_analyst)
     stt_id = data_analyst.stt_id
 
     payload = {
@@ -102,7 +102,7 @@ def test_request_access_missing_permission_returns_400(
     api_client, data_analyst, monkeypatch
 ):
     """Return 400 when FRA permission is missing."""
-    api_client.login(username=data_analyst.username, password="test_password")
+    api_client.force_login(data_analyst)
 
     def raise_does_not_exist(*args, **kwargs):
         raise Permission.DoesNotExist()
@@ -124,7 +124,7 @@ def test_request_access_missing_permission_returns_400(
 @pytest.mark.django_db
 def test_update_profile_direct_update_admin(api_client, ofa_system_admin):
     """Allow direct profile update for system admins."""
-    api_client.login(username=ofa_system_admin.username, password="test_password")
+    api_client.force_login(ofa_system_admin)
 
     payload = {
         "first_name": "Direct",
@@ -142,7 +142,7 @@ def test_update_profile_direct_update_admin(api_client, ofa_system_admin):
 @pytest.mark.django_db
 def test_update_profile_direct_update_non_admin_denied(api_client, data_analyst):
     """Reject direct profile updates from non-admin users."""
-    api_client.login(username=data_analyst.username, password="test_password")
+    api_client.force_login(data_analyst)
 
     payload = {
         "first_name": "Direct",
@@ -173,7 +173,7 @@ def test_update_profile_removes_pending_request_when_value_matches_current(
         requested_value="Alice",
     )
 
-    api_client.login(username=data_analyst.username, password="test_password")
+    api_client.force_login(data_analyst)
     response = api_client.patch(
         "/v1/users/update_profile/",
         {
@@ -267,7 +267,7 @@ def test_feedback_create_invalid_returns_400(
     api_client: APIClient, data_analyst: User, feedback_payload: dict
 ) -> None:
     """Return validation errors for invalid feedback from an approved user."""
-    api_client.login(username=data_analyst.username, password="test_password")
+    api_client.force_login(data_analyst)
     feedback_payload.pop("rating")
 
     response = api_client.post("/v1/feedback/", feedback_payload, format="json")
@@ -280,7 +280,7 @@ def test_feedback_create_invalid_returns_400(
 def test_feedback_update_invalid_returns_400(api_client, data_analyst):
     """Return validation errors for invalid feedback updates."""
     feedback = FeedbackFactory.create(user=data_analyst, anonymous=False)
-    api_client.login(username=data_analyst.username, password="test_password")
+    api_client.force_login(data_analyst)
 
     response = api_client.patch(
         f"/v1/feedback/{feedback.id}/", {"rating": "bad"}, format="json"

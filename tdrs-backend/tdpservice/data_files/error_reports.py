@@ -9,6 +9,7 @@ from django.core.paginator import Paginator
 from django.db.models import Count, Q
 
 import xlsxwriter
+from xlsxwriter.worksheet import Worksheet
 
 from tdpservice.data_files.models import DataFile, Section, ShadowDataFile
 from tdpservice.data_files.parser_error_choices import ParserErrorCategoryChoices
@@ -51,8 +52,19 @@ class ErrorReportBase(ABC):
             file=datafile, deprecated=False
         )
         self.output = BytesIO()
-        self.workbook = xlsxwriter.Workbook(self.output)
+        self.workbook = xlsxwriter.Workbook(self.output, {"strings_to_formulas": False})
         self.row_generator = self.get_row_generator()
+
+    @staticmethod
+    def _write_data_row(
+        worksheet: Worksheet, row_index: int, values: tuple[object, ...]
+    ) -> None:
+        """Write text explicitly because XlsxWriter can still infer array formulas."""
+        for column_index, value in enumerate(values):
+            if isinstance(value, str) and value:
+                worksheet.write_string(row_index, column_index, value)
+            else:
+                worksheet.write(row_index, column_index, value)
 
     @abstractmethod
     def generate(self):
@@ -125,7 +137,7 @@ class FRADataErrorReport(ErrorReportBase):
                 getattr(error, "fields_json", {}), error.field_name
             )
             row = self.row_generator(error, exit_date, ssn, fields_json)
-            worksheet.write_row(row_idx, 0, row)
+            self._write_data_row(worksheet, row_idx, row)
             row_idx += 1
 
         worksheet.autofit()
@@ -207,8 +219,10 @@ class TanfDataErrorReportBase(ErrorReportBase):
                     getattr(error, "fields_json", {}), error.field_name
                 )
 
-                worksheet.write_row(
-                    row_idx, 0, self.row_generator(error, rpt_month_year, fields_json)
+                self._write_data_row(
+                    worksheet,
+                    row_idx,
+                    self.row_generator(error, rpt_month_year, fields_json),
                 )
                 row_idx += 1
 
@@ -251,29 +265,23 @@ class TanfDataErrorReportBase(ErrorReportBase):
                     error["fields_json"], error["field_name"]
                 )
 
-                worksheet.write(row_idx, 0, rpt_month_year[:4])
-                worksheet.write(
+                self._write_data_row(
+                    worksheet,
                     row_idx,
-                    1,
                     (
-                        calendar.month_name[int(rpt_month_year[4:])]
-                        if rpt_month_year[4:]
-                        else None
+                        rpt_month_year[:4],
+                        (
+                            calendar.month_name[int(rpt_month_year[4:])]
+                            if rpt_month_year[4:]
+                            else None
+                        ),
+                        self.format_error_msg(error["error_message"], fields_json),
+                        error["item_number"],
+                        self.friendly_names(fields_json),
+                        str(ParserErrorCategoryChoices(error["error_type"]).label),
+                        error["num_occurrences"],
                     ),
                 )
-                worksheet.write(
-                    row_idx,
-                    2,
-                    self.format_error_msg(error["error_message"], fields_json),
-                )
-                worksheet.write(row_idx, 3, error["item_number"])
-                worksheet.write(row_idx, 4, self.friendly_names(fields_json))
-                worksheet.write(
-                    row_idx,
-                    5,
-                    str(ParserErrorCategoryChoices(error["error_type"]).label),
-                )
-                worksheet.write(row_idx, 6, error["num_occurrences"])
                 row_idx += 1
 
     def write_readme_sheet(self, worksheet):

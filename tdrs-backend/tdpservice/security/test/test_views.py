@@ -52,7 +52,7 @@ def test_generate_new_token(client):
     # assert if user is not ofa_sys_admin
     user = User.objects.create_user(email="testuser@example.com", username="testuser", password="testpassword")
     user.save()
-    client.login(username="testuser", password="testpassword")
+    client.force_login(user)
     response = client.get(url)
     assert response.status_code == 302
 
@@ -60,7 +60,7 @@ def test_generate_new_token(client):
     user.account_approval_status = AccountApprovalStatusChoices.PENDING
     user.groups.add(Group.objects.get(name="OFA System Admin"))
     user.save()
-    client.login(username="testuser", password="testpassword")
+    client.force_login(user)
     response = client.get(url)
     assert response.status_code == 302
 
@@ -68,7 +68,7 @@ def test_generate_new_token(client):
     user.account_approval_status = AccountApprovalStatusChoices.APPROVED
     user.save()
 
-    client.login(username="testuser", password="testpassword")
+    client.force_login(user)
     url = reverse("get-new-token")
     response = client.get(url)
     assert response.status_code == 200

@@ -1,4 +1,4 @@
-import { getFlagOrDefault, isFeatureActiveForYear } from './featureFlags'
+import { getFeatureYearAvailability, getFlagOrDefault } from './featureFlags'
 
 describe('reducers/featureFlags', () => {
   describe('getFlagOrDefault', () => {
@@ -46,7 +46,7 @@ describe('reducers/featureFlags', () => {
     })
   })
 
-  describe('isFeatureActiveForYear', () => {
+  describe('getFeatureYearAvailability', () => {
     const activeFlag = {
       feature_name: 'fra_submission_years',
       enabled: true,
@@ -54,11 +54,11 @@ describe('reducers/featureFlags', () => {
     }
 
     it.each(['2025', '2026'])(
-      'returns true for active fiscal year %s',
+      'keeps fiscal year %s open without a scheduled removal',
       (year) => {
         expect(
-          isFeatureActiveForYear('fra_submission_years', year, [activeFlag])
-        ).toBe(true)
+          getFeatureYearAvailability('fra_submission_years', year, [activeFlag])
+        ).toEqual({ isActive: true, cutoff: null })
       }
     )
 
@@ -71,16 +71,17 @@ describe('reducers/featureFlags', () => {
         '2025',
         { ...activeFlag, config: { activeYears: ['2025'] } },
       ],
-    ])('returns false when %s', (_description, year, flag) => {
-      expect(isFeatureActiveForYear('fra_submission_years', year, [flag])).toBe(
-        false
-      )
+    ])('treats the year as read-only when %s', (_description, year, flag) => {
+      expect(
+        getFeatureYearAvailability('fra_submission_years', year, [flag])
+          .isActive
+      ).toBe(false)
     })
 
-    it('returns false when the flag is missing', () => {
-      expect(isFeatureActiveForYear('fra_submission_years', '2025', [])).toBe(
-        false
-      )
+    it('treats the year as read-only when the flag is missing', () => {
+      expect(
+        getFeatureYearAvailability('fra_submission_years', '2025', []).isActive
+      ).toBe(false)
     })
   })
 })

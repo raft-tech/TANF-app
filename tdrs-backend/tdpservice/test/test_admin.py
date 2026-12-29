@@ -20,7 +20,7 @@ from tdpservice.users.models import User
 @pytest.mark.django_db
 def test_can_access_admin(client, admin_user):
     """Test an authenticated admin_user can access the admin console."""
-    client.login(username=admin_user.username, password="test_password")
+    client.force_login(admin_user)
     url = reverse("admin:index")
     response = client.get(url)
     assert response.status_code == status.HTTP_200_OK
@@ -29,7 +29,7 @@ def test_can_access_admin(client, admin_user):
 @pytest.mark.django_db
 def test_admin_displays_keys_for_admin(client, admin_user):
     """Test an authenticated admin_user sees the appropriate content."""
-    client.login(username=admin_user.username, password="test_password")
+    client.force_login(admin_user)
     url = reverse("admin:index")
     response = client.get(url)
     assert admin.site.site_header in response.rendered_content
@@ -42,7 +42,7 @@ def test_admin_displays_keys_for_admin(client, admin_user):
 @pytest.mark.django_db
 def test_admin_does_not_display_keys_for_staff(client, staff_user):
     """Test an authenticated staff_user sees the appropriate content."""
-    client.login(username=staff_user.username, password="test_password")
+    client.force_login(staff_user)
     url = reverse("admin:index")
     response = client.get(url)
     assert admin.site.site_header in response.rendered_content
@@ -56,7 +56,7 @@ def test_admin_does_not_display_keys_for_staff(client, staff_user):
 @pytest.mark.django_db
 def test_staff_can_access_admin(client, staff_user):
     """Test an authenticated admin_user can access the admin console."""
-    client.login(username=staff_user.username, password="test_password")
+    client.force_login(staff_user)
     url = reverse("admin:index")
     response = client.get(url)
     assert response.status_code == status.HTTP_200_OK
@@ -69,7 +69,7 @@ def test_cant_access_admin(client, user):
     Test an authenticated user without admin access is
     redirected when attempting to access the admin console.
     """
-    client.login(username=user.username, password="test_password")
+    client.force_login(user)
     url = reverse("admin:index")
     response = client.get(url)
     assert response.status_code == status.HTTP_302_FOUND
@@ -90,7 +90,7 @@ def test_unauth_cant_access_admin(client):
 @pytest.mark.django_db
 def test_admin_users_displays_keys(client, admin_user):
     """Test an authenticated admin_user sees the appropriate content."""
-    client.login(username=admin_user.username, password="test_password")
+    client.force_login(admin_user)
     url = reverse("admin:users_user_change", args=(admin_user.id,))
     response = client.get(url)
     assert "Staff status" in response.rendered_content

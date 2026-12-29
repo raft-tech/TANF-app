@@ -32,7 +32,7 @@ def _authenticate(api_client, request, user_fixture):
     if user_fixture is None:
         return None
     acting_user = request.getfixturevalue(user_fixture)
-    api_client.login(username=acting_user.username, password="test_password")
+    api_client.force_login(acting_user)
     return acting_user
 
 
@@ -65,7 +65,7 @@ def test_list_users_rbac(
 @pytest.mark.django_db
 def test_list_users_admin_sees_all_users(api_client, ofa_system_admin, data_analyst):
     """OFA System Admin sees all users in /v1/users/ list."""
-    api_client.login(username=ofa_system_admin.username, password="test_password")
+    api_client.force_login(ofa_system_admin)
     response = api_client.get(USERS_URL)
     assert response.status_code == status.HTTP_200_OK
     returned_ids = {u["id"] for u in response.data["results"]}
@@ -147,7 +147,7 @@ def test_request_access_rejects_stt_for_admin_role(
     api_client, ofa_system_admin, stt, profile_data
 ):
     """Admins cannot be assigned an STT via request_access."""
-    api_client.login(username=ofa_system_admin.username, password="test_password")
+    api_client.force_login(ofa_system_admin)
     profile_data["stt"] = stt.id
     with pytest.raises(ValidationError):
         api_client.patch(f"{USERS_URL}request_access/", profile_data)

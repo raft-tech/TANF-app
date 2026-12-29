@@ -36,7 +36,7 @@ class FeedbackAPITestsBase:
     @pytest.fixture
     def api_client(self, api_client, user):
         """Provide an API client that is logged in with the specified user."""
-        api_client.login(username=user.username, password="test_password")
+        api_client.force_login(user)
         return api_client
 
     @pytest.fixture
@@ -131,7 +131,7 @@ class TestFeedbackAPIAuthenticatedUserNoRole(FeedbackAPITestsBase):
     @pytest.fixture
     def api_client(self, api_client, user):
         """Provide an API client that is not logged in with a specified user."""
-        api_client.login(username=user.username, password="test_password")
+        api_client.force_login(user)
         return api_client
 
     def test_list_feedback(self, api_client):
@@ -162,7 +162,7 @@ class TestFeedbackAPIAdminUser(FeedbackAPITestsBase):
     @pytest.fixture
     def api_client(self, api_client, user):
         """Provide an API client that is logged in with a admin user."""
-        api_client.login(username=user.username, password="test_password")
+        api_client.force_login(user)
         return api_client
 
     def test_list_feedback(self, api_client):
