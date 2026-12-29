@@ -36,4 +36,18 @@ describe("admin sign-in page", () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain("Please try signing in again.");
   });
+
+  it("uses centralized resource links for documentation cards", async () => {
+    health.mockResolvedValue({ ok: true });
+    const html = renderToStaticMarkup(await AdminLoginPage({}));
+    expect(html).toContain(
+      'href="http://localhost:3000/help/resources/transmission-file-layouts-and-edits"',
+    );
+    expect(html).toContain(
+      'href="http://localhost:3000/help/resources/tribal-tanf-coding-instructions"',
+    );
+    expect(html).toContain(
+      'href="http://localhost:3000/help/resources/tanf-ssp-coding-instructions"',
+    );
+  });
 });

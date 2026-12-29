@@ -8,3 +8,8 @@ export function getHelpUrl(): string {
 export function getKnowledgeCenterUrl(): string {
   return `${getHelpUrl()}knowledge-center/`;
 }
+
+export function getHelpResourceUrl(slug: string): string {
+  const normalizedSlug = slug.replace(/^\/+/, "");
+  return `${getHelpUrl()}resources/${normalizedSlug}`;
+}

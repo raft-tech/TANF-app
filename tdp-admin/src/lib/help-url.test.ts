@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { getHelpUrl, getKnowledgeCenterUrl } from "./help-url";
+import { getHelpResourceUrl, getHelpUrl, getKnowledgeCenterUrl } from "./help-url";
 
 const originalHelpUrl = process.env.TDP_HELP_URL;
 
@@ -18,6 +18,9 @@ describe("help URLs", () => {
     expect(getHelpUrl()).toBe("https://develop.tanfdata.acf.hhs.gov/help/");
     expect(getKnowledgeCenterUrl()).toBe(
       "https://develop.tanfdata.acf.hhs.gov/help/knowledge-center/",
+    );
+    expect(getHelpResourceUrl("tanf-ssp-coding-instructions")).toBe(
+      "https://develop.tanfdata.acf.hhs.gov/help/resources/tanf-ssp-coding-instructions",
     );
   });
 

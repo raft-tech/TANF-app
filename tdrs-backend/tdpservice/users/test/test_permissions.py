@@ -77,6 +77,8 @@ OFA_SYSTEM_ADMIN_TABLE_PERMISSIONS = (
                 "historicalfeatureflag",
                 "historicalgroup",
                 "historicalgroup_permissions",
+                "historicalresourcelink",
+                "resourcelink",
             ],
             "data_files": [
                 "datafile",
