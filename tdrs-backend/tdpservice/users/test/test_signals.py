@@ -1,6 +1,6 @@
 """Test signals."""
 import logging
-from unittest.mock import Mock, call, patch
+from unittest.mock import call
 
 from django.contrib.auth.models import Group
 
@@ -11,170 +11,87 @@ from tdpservice.users.test.factories import AdminUserFactory, UserFactory
 logger = logging.getLogger(__name__)
 
 
-@patch("tdpservice.users.signals.email_system_owner_system_admin_role_change")
 @pytest.mark.django_db
-def test_user_group_changed_add_triggers_email_if_ofa_system_admin(mock: Mock):
-    """Test user_group_changed signal.
-
-    Signal sends an email to System Owner on adding the OFA System Admin group.
-    """
+@pytest.mark.parametrize(
+    "action,expected_event",
+    [
+        ("add", "added"),
+        ("remove", "removed"),
+        ("clear", "removed"),
+    ],
+)
+def test_user_group_changed_triggers_email_if_ofa_system_admin(
+    mocker, action, expected_event
+):
+    """Signal emails System Owner only when OFA System Admin group is added/removed/cleared."""
+    mock_email = mocker.patch(
+        "tdpservice.users.signals.email_system_owner_system_admin_role_change"
+    )
     group_ofa_admin = Group.objects.get(name="OFA System Admin")
     group_data_analyst = Group.objects.get(name="Data Analyst")
 
     instance = UserFactory.create()
 
-    # email should only be sent when OFA System Admin group is added
-    instance.groups.add(group_data_analyst)
-    assert not mock.called
+    if action == "add":
+        instance.groups.add(group_data_analyst)
+        assert not mock_email.called
+        instance.groups.add(group_ofa_admin)
+    elif action == "remove":
+        instance.groups.add(group_data_analyst)
+        instance.groups.remove(group_data_analyst)
+        assert not mock_email.called
+        instance.groups.add(group_ofa_admin)
+        instance.groups.remove(group_ofa_admin)
+    else:
+        instance.groups.add(group_data_analyst)
+        instance.groups.clear()
+        assert not mock_email.called
+        instance.groups.add(group_ofa_admin)
+        instance.groups.clear()
 
-    instance.groups.add(group_ofa_admin)
-    mock.assert_has_calls(
-        [
-            call(instance, "added"),
-        ]
-    )
+    mock_email.assert_has_calls([call(instance, expected_event)])
 
 
-@patch("tdpservice.users.signals.email_system_owner_system_admin_role_change")
 @pytest.mark.django_db
-def test_user_group_changed_remove_triggers_email_if_ofa_system_admin(mock: Mock):
-    """Test user_group_changed signal.
-
-    Signal sends an email to System Owner on removing the OFA System Admin group.
-    """
-    group_ofa_admin = Group.objects.get(name="OFA System Admin")
-    group_data_analyst = Group.objects.get(name="Data Analyst")
-
-    instance = UserFactory.create()
-
-    # email should only be sent when OFA System Admin group is removed
-    instance.groups.add(group_data_analyst)
-    instance.groups.remove(group_data_analyst)
-    assert not mock.called
-
-    instance.groups.add(group_ofa_admin)
-    instance.groups.remove(group_ofa_admin)
-    mock.assert_has_calls(
-        [
-            call(instance, "removed"),
-        ]
+@pytest.mark.parametrize(
+    "field,initial,target,expected_event",
+    [
+        ("is_staff", False, True, "is_staff_assigned"),
+        ("is_superuser", False, True, "is_superuser_assigned"),
+        ("is_staff", True, False, "is_staff_removed"),
+        ("is_superuser", True, False, "is_superuser_removed"),
+    ],
+)
+def test_user_is_staff_superuser_changed_triggers_email(
+    mocker, field, initial, target, expected_event
+):
+    """Signal emails System Owner when is_staff or is_superuser is assigned or removed."""
+    mock_email = mocker.patch(
+        "tdpservice.users.signals.email_system_owner_system_admin_role_change"
     )
-
-
-@patch("tdpservice.users.signals.email_system_owner_system_admin_role_change")
-@pytest.mark.django_db
-def test_user_group_changed_clear_triggers_email_if_ofa_system_admin(mock: Mock):
-    """Test user_group_changed signal.
-
-    Signal sends an email to System Owner on removing the OFA System Admin group.
-    """
-    group_ofa_admin = Group.objects.get(name="OFA System Admin")
-    group_data_analyst = Group.objects.get(name="Data Analyst")
-
     instance = UserFactory.create()
+    if initial:
+        setattr(instance, field, initial)
+        instance.save()
 
-    # email should only be sent when OFA System Admin group is removed
-    instance.groups.add(group_data_analyst)
-    instance.groups.clear()
-    assert not mock.called
-
-    instance.groups.add(group_ofa_admin)
-    instance.groups.clear()
-    mock.assert_has_calls(
-        [
-            call(instance, "removed"),
-        ]
-    )
-
-
-@patch("tdpservice.users.signals.email_system_owner_system_admin_role_change")
-@pytest.mark.django_db
-def test_user_is_staff_superuser_changed_assigned_staff(mock: Mock):
-    """Test user_is_staff_superuser_changed signal.
-
-    Signal sends an email to System Owner on assigning is_staff to a user.
-    """
-    instance = UserFactory.create()
-    instance.is_staff = True
+    setattr(instance, field, target)
     instance.save()
 
-    mock.assert_has_calls(
-        [
-            call(instance, "is_staff_assigned"),
-        ]
-    )
+    mock_email.assert_has_calls([call(instance, expected_event)])
 
 
-@patch("tdpservice.users.signals.email_system_owner_system_admin_role_change")
 @pytest.mark.django_db
-def test_user_is_staff_superuser_changed_assigned_superuser(mock: Mock):
-    """Test user_is_staff_superuser_changed signal.
-
-    Signal sends an email to System Owner on assigning is_superuser to a user.
-    """
-    instance = UserFactory.create()
-    instance.is_superuser = True
-    instance.save()
-
-    mock.assert_has_calls(
-        [
-            call(instance, "is_superuser_assigned"),
-        ]
-    )
-
-
-@patch("tdpservice.users.signals.email_system_owner_system_admin_role_change")
-@pytest.mark.django_db
-def test_user_is_staff_superuser_changed_removed_staff(mock: Mock):
-    """Test user_is_staff_superuser_changed signal.
-
-    Signal sends an email to System Owner on removing is_staff from a user.
-    """
-    instance = UserFactory.create()
-    instance.is_staff = True
-    instance.save()
-
-    instance.is_staff = False
-    instance.save()
-
-    mock.assert_has_calls(
-        [
-            call(instance, "is_staff_removed"),
-        ]
-    )
-
-
-@patch("tdpservice.users.signals.email_system_owner_system_admin_role_change")
-@pytest.mark.django_db
-def test_user_is_staff_superuser_changed_removed_superuser(mock: Mock):
-    """Test user_is_staff_superuser_changed signal.
-
-    Signal sends an email to System Owner on removing is_superuser from a user.
-    """
-    instance = UserFactory.create()
-    instance.is_superuser = True
-    instance.save()
-
-    instance.is_superuser = False
-    instance.save()
-
-    mock.assert_has_calls(
-        [
-            call(instance, "is_superuser_removed"),
-        ]
-    )
-
-
-@patch("tdpservice.users.signals.email_system_owner_system_admin_role_change")
-@pytest.mark.django_db
-def test_user_is_staff_superuser_created(mock: Mock):
+def test_user_is_staff_superuser_created(mocker):
     """Test user_is_staff_superuser_created signal.
 
     Signal sends an email to System Owner on creating a user with System Admin permissions.
     """
+    mock_email = mocker.patch(
+        "tdpservice.users.signals.email_system_owner_system_admin_role_change"
+    )
     instance = AdminUserFactory.create()
 
-    mock.assert_has_calls(
+    mock_email.assert_has_calls(
         [
             call(instance, "is_staff_assigned"),
             call(instance, "is_superuser_assigned"),

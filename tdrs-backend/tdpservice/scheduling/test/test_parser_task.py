@@ -1190,12 +1190,37 @@ def test_parse_success_reparse_finishes_when_notification_fails(monkeypatch, stt
 
 
 @pytest.mark.django_db
-def test_parse_success_reparse_suppresses_email_for_accepted_to_accepted(
-    monkeypatch, data_analyst
+@pytest.mark.parametrize(
+    "initial_state,previous_status,new_status,cat4_count,expected_sent",
+    [
+        (
+            SubmissionState.PARSE_COMPLETED,
+            DataFileSummary.Status.ACCEPTED,
+            DataFileSummary.Status.ACCEPTED,
+            0,
+            False,
+        ),
+        (
+            SubmissionState.PARSED_WITH_ERRORS,
+            DataFileSummary.Status.ACCEPTED_WITH_ERRORS,
+            DataFileSummary.Status.ACCEPTED_WITH_ERRORS,
+            1,
+            True,
+        ),
+    ],
+)
+def test_parse_success_reparse_email_behavior_for_unchanged_status(
+    monkeypatch,
+    data_analyst,
+    initial_state,
+    previous_status,
+    new_status,
+    cat4_count,
+    expected_sent,
 ):
-    """Do not send a reparse email when Accepted remains Accepted."""
+    """Suppress reparse email only when Accepted remains Accepted."""
     datafile = DataFileFactory(stt=data_analyst.stt, version=6)
-    datafile.state = SubmissionState.PARSE_COMPLETED
+    datafile.state = initial_state
     datafile.save()
     ensure_stt_filenames(datafile.stt)
     dfs = DataFileSummary.objects.create(
@@ -1205,7 +1230,7 @@ def test_parse_success_reparse_suppresses_email_for_accepted_to_accepted(
     ReparseFileMeta.objects.create(
         data_file=datafile,
         reparse_meta=meta_model,
-        previous_summary_status=DataFileSummary.Status.ACCEPTED,
+        previous_summary_status=previous_status,
     )
     handlers = setup_parse_mocks(monkeypatch, dfs=dfs)
     dummy_parser = DummyParser()
@@ -1216,14 +1241,12 @@ def test_parse_success_reparse_suppresses_email_for_accepted_to_accepted(
     monkeypatch.setattr(
         parser_task,
         "update_dfs",
-        lambda dfs, data_file, **kwargs: setattr(
-            dfs, "status", DataFileSummary.Status.ACCEPTED
-        ),
+        lambda dfs, data_file, **kwargs: setattr(dfs, "status", new_status),
     )
     monkeypatch.setattr(
         parser_task.ParserError.objects,
         "filter",
-        lambda *a, **k: SimpleNamespace(count=lambda: 0),
+        lambda *a, **k: SimpleNamespace(count=lambda: cat4_count),
     )
     monkeypatch.setattr(
         parser_task.ReparseMeta, "set_total_num_records_post", lambda *a, **k: None
@@ -1240,62 +1263,7 @@ def test_parse_success_reparse_suppresses_email_for_accepted_to_accepted(
     parser_task.parse(datafile.id, reparse_id=meta_model.pk)
 
     assert dummy_parser.called is True
-    assert called["sent"] is False
-    assert handlers[2].called is True
-
-
-@pytest.mark.django_db
-def test_parse_success_reparse_still_sends_email_for_unchanged_nonaccepted_status(
-    monkeypatch, data_analyst
-):
-    """Still send a reparse email when a non-Accepted status remains unchanged."""
-    datafile = DataFileFactory(stt=data_analyst.stt, version=7)
-    datafile.state = SubmissionState.PARSED_WITH_ERRORS
-    datafile.save()
-    ensure_stt_filenames(datafile.stt)
-    dfs = DataFileSummary.objects.create(
-        datafile=datafile, status=DataFileSummary.Status.PENDING
-    )
-    meta_model = ReparseMeta.objects.create(db_backup_location="s3://backup")
-    ReparseFileMeta.objects.create(
-        data_file=datafile,
-        reparse_meta=meta_model,
-        previous_summary_status=DataFileSummary.Status.ACCEPTED_WITH_ERRORS,
-    )
-    handlers = setup_parse_mocks(monkeypatch, dfs=dfs)
-    dummy_parser = DummyParser()
-
-    monkeypatch.setattr(
-        parser_task.ParserFactory, "get_instance", lambda **kwargs: dummy_parser
-    )
-    monkeypatch.setattr(
-        parser_task,
-        "update_dfs",
-        lambda dfs, data_file, **kwargs: setattr(
-            dfs, "status", DataFileSummary.Status.ACCEPTED_WITH_ERRORS
-        ),
-    )
-    monkeypatch.setattr(
-        parser_task.ParserError.objects,
-        "filter",
-        lambda *a, **k: SimpleNamespace(count=lambda: 1),
-    )
-    monkeypatch.setattr(
-        parser_task.ReparseMeta, "set_total_num_records_post", lambda *a, **k: None
-    )
-
-    called = {"sent": False}
-
-    def fake_send(dfs, recipients, is_reprocessed=False):
-        called["sent"] = True
-
-    monkeypatch.setattr(parser_task, "send_data_submitted_email", fake_send)
-
-    prepare_datafile_for_reparse(datafile)
-    parser_task.parse(datafile.id, reparse_id=meta_model.pk)
-
-    assert dummy_parser.called is True
-    assert called["sent"] is True
+    assert called["sent"] is expected_sent
     assert handlers[2].called is True
 
 
@@ -1416,8 +1384,21 @@ def test_parse_generic_exception_rejects_and_logs(monkeypatch, stt):
 
 
 @pytest.mark.django_db
-def test_parse_transitions_to_parsed_clean(monkeypatch, data_analyst):
-    """Transition to PARSE_COMPLETED when DFS status is ACCEPTED."""
+@pytest.mark.parametrize(
+    "dfs_status,expected_state",
+    [
+        (DataFileSummary.Status.ACCEPTED, SubmissionState.PARSE_COMPLETED),
+        (
+            DataFileSummary.Status.ACCEPTED_WITH_ERRORS,
+            SubmissionState.PARSED_WITH_ERRORS,
+        ),
+        (DataFileSummary.Status.REJECTED, SubmissionState.PARSED_WITH_ERRORS),
+    ],
+)
+def test_parse_transitions_by_dfs_status(
+    monkeypatch, data_analyst, dfs_status, expected_state
+):
+    """Transition DataFile lifecycle state according to final DataFileSummary status."""
     datafile = DataFileFactory(
         stt=data_analyst.stt,
         version=10,
@@ -1429,7 +1410,7 @@ def test_parse_transitions_to_parsed_clean(monkeypatch, data_analyst):
     )
 
     def fake_update_dfs(dfs, data_file, **kwargs):
-        dfs.status = DataFileSummary.Status.ACCEPTED
+        dfs.status = dfs_status
         dfs.save()
 
     setup_parse_mocks(monkeypatch, dfs=dfs)
@@ -1442,37 +1423,7 @@ def test_parse_transitions_to_parsed_clean(monkeypatch, data_analyst):
     parser_task.parse(datafile.id)
 
     datafile.refresh_from_db()
-    assert datafile.state == SubmissionState.PARSE_COMPLETED
-
-
-@pytest.mark.django_db
-def test_parse_transitions_to_parsed_with_errors(monkeypatch, data_analyst):
-    """Transition to PARSED_WITH_ERRORS when DFS status has errors."""
-    datafile = DataFileFactory(
-        stt=data_analyst.stt,
-        version=11,
-        state=SubmissionState.VIRUS_SCAN_COMPLETED,
-    )
-    ensure_stt_filenames(datafile.stt)
-    dfs = DataFileSummary.objects.create(
-        datafile=datafile, status=DataFileSummary.Status.PENDING
-    )
-
-    def fake_update_dfs(dfs, data_file, **kwargs):
-        dfs.status = DataFileSummary.Status.ACCEPTED_WITH_ERRORS
-        dfs.save()
-
-    setup_parse_mocks(monkeypatch, dfs=dfs)
-    monkeypatch.setattr(parser_task, "update_dfs", fake_update_dfs)
-    monkeypatch.setattr(
-        parser_task.ParserFactory, "get_instance", lambda **kwargs: DummyParser()
-    )
-    monkeypatch.setattr(parser_task, "send_data_submitted_email", lambda *a, **k: None)
-
-    parser_task.parse(datafile.id)
-
-    datafile.refresh_from_db()
-    assert datafile.state == SubmissionState.PARSED_WITH_ERRORS
+    assert datafile.state == expected_state
 
 
 @pytest.mark.django_db
@@ -1530,36 +1481,6 @@ def test_reparse_transitions_to_parsing(monkeypatch, stt):
 
     datafile.refresh_from_db()
     assert datafile.state == SubmissionState.PARSE_COMPLETED
-
-
-@pytest.mark.django_db
-def test_parse_rejected_outcome_maps_to_parsed_with_errors(monkeypatch, data_analyst):
-    """Rejected DFS status maps to PARSED_WITH_ERRORS lifecycle state."""
-    datafile = DataFileFactory(
-        stt=data_analyst.stt,
-        version=15,
-        state=SubmissionState.VIRUS_SCAN_COMPLETED,
-    )
-    ensure_stt_filenames(datafile.stt)
-    dfs = DataFileSummary.objects.create(
-        datafile=datafile, status=DataFileSummary.Status.PENDING
-    )
-
-    def fake_update_dfs(dfs, data_file, **kwargs):
-        dfs.status = DataFileSummary.Status.REJECTED
-        dfs.save()
-
-    setup_parse_mocks(monkeypatch, dfs=dfs)
-    monkeypatch.setattr(parser_task, "update_dfs", fake_update_dfs)
-    monkeypatch.setattr(
-        parser_task.ParserFactory, "get_instance", lambda **kwargs: DummyParser()
-    )
-    monkeypatch.setattr(parser_task, "send_data_submitted_email", lambda *a, **k: None)
-
-    parser_task.parse(datafile.id)
-
-    datafile.refresh_from_db()
-    assert datafile.state == SubmissionState.PARSED_WITH_ERRORS
 
 
 @pytest.mark.django_db

@@ -4,7 +4,7 @@ import pytest
 
 from tdpservice.data_files.models import Program, Section
 from tdpservice.parsers import util
-from tdpservice.parsers.test.factories import DataFileSummaryFactory, ParsingFileFactory
+from tdpservice.parsers.test.factories import DataFileSummaryFactory, DataFileFactory
 
 
 @pytest.fixture
@@ -28,7 +28,7 @@ def dfs():
 @pytest.fixture
 def t2_invalid_dob_file():
     """Fixture for T2 file with an invalid DOB."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q1",
         file__name="t2_invalid_dob_file.txt",
@@ -46,7 +46,7 @@ def t2_invalid_dob_file():
 @pytest.fixture
 def t2_go_invalid_dob_file():
     """Fixture for T2 file with an invalid DOB."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q1",
         file__name="t2_go_invalid_dob_file.txt",
@@ -66,7 +66,7 @@ def t2_go_invalid_dob_file():
 @pytest.fixture
 def t3_cat2_invalid_citizenship_file():
     """Fixture for T3 file with an invalid CITIZENSHIP_STATUS."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q1",
         file__name="t3_invalid_citizenship_file.txt",
@@ -456,7 +456,7 @@ def tribal_section_4_bad_quarter(stt_user, stt):
 def t4_t5_empty_values():
     """Fixture for T3 file."""
     # T3 record is space filled correctly
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q3",
         original_filename="t4_t5_empty_values.txt",
@@ -477,7 +477,7 @@ def t4_t5_empty_values():
 def second_child_only_space_t3_file():
     """Fixture for misformatted_t3_file."""
     # T3 record: second child is not space filled correctly
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q3",
         original_filename="second_child_only_space_t3_file.txt",
@@ -500,7 +500,7 @@ def second_child_only_space_t3_file():
 @pytest.fixture
 def one_child_t3_file():
     """Fixture for one child_t3_file."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q3",
         original_filename="one_child_t3_file.txt",
@@ -523,7 +523,7 @@ def one_child_t3_file():
 def t3_file():
     """Fixture for T3 file."""
     # T3 record is space filled correctly
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q3",
         original_filename="t3_file.txt",
@@ -548,7 +548,7 @@ def t3_file():
 def t3_file_two_child():
     """Fixture for T3 file."""
     # T3 record is space filled correctly
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q2",
         original_filename="t3_file.txt",
@@ -572,7 +572,7 @@ def t3_file_two_child():
 def t3_file_two_child_with_space_filled():
     """Fixture for T3 file."""
     # T3 record is space filled correctly
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q2",
         original_filename="t3_file_two_child_with_space_filled.txt",
@@ -596,7 +596,7 @@ def t3_file_two_child_with_space_filled():
 def two_child_second_filled():
     """Fixture for T3 file."""
     # T3 record is space filled correctly
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q2",
         original_filename="two_child_second_filled.txt",
@@ -621,7 +621,7 @@ def two_child_second_filled():
 def t3_file_zero_filled_second():
     """Fixture for T3 file."""
     # T3 record is space filled correctly
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q3",
         original_filename="t3_file_zero_filled_second.txt",
@@ -645,7 +645,7 @@ def t3_file_zero_filled_second():
 @pytest.fixture
 def m2_cat2_invalid_37_38_39_file():
     """Fixture for M2 file with an invalid EDUCATION_LEVEL, CITIZENSHIP_STATUS, COOPERATION_CHILD_SUPPORT."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2024,
         quarter="Q1",
         file__name="m2_cat2_invalid_37_38_39_file.txt",
@@ -664,7 +664,7 @@ def m2_cat2_invalid_37_38_39_file():
 @pytest.fixture
 def m3_cat2_invalid_68_69_file():
     """Fixture for M3 file with an invalid EDUCATION_LEVEL and CITIZENSHIP_STATUS."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2024,
         quarter="Q1",
         file__name="m3_cat2_invalid_68_69_file.txt",
@@ -684,7 +684,7 @@ def m3_cat2_invalid_68_69_file():
 @pytest.fixture
 def m3_go_cat2_invalid_68_69_file():
     """Fixture for M3 file with an invalid EDUCATION_LEVEL and CITIZENSHIP_STATUS."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2024,
         quarter="Q1",
         file__name="m3_go_cat2_invalid_68_69_file.txt",
@@ -704,7 +704,7 @@ def m3_go_cat2_invalid_68_69_file():
 @pytest.fixture
 def m5_cat2_invalid_23_24_file():
     """Fixture for M5 file with an invalid EDUCATION_LEVEL and CITIZENSHIP_STATUS."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2024,
         quarter="Q1",
         file__name="m5_cat2_invalid_23_24_file.txt",
@@ -722,7 +722,7 @@ def m5_cat2_invalid_23_24_file():
 @pytest.fixture
 def m5_go_cat2_invalid_23_24_file():
     """Fixture for M5 file with an invalid EDUCATION_LEVEL and CITIZENSHIP_STATUS."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2024,
         quarter="Q1",
         file__name="m5_go_cat2_invalid_23_24_file.txt",
@@ -741,7 +741,7 @@ def m5_go_cat2_invalid_23_24_file():
 @pytest.fixture
 def test_file_zero_filled_fips_code():
     """Fixture for T1 file with an invalid CITIZENSHIP_STATUS."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2024,
         quarter="Q2",
         file__name="test_file_zero_filled_fips_code.txt",
@@ -762,7 +762,7 @@ def test_file_zero_filled_fips_code():
 @pytest.fixture
 def tanf_s1_exact_dup_file():
     """Fixture for a section 1 file containing an exact duplicate record."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q1",
         file__name="s1_exact_duplicate.txt",
@@ -783,7 +783,7 @@ def tanf_s1_exact_dup_file():
 @pytest.fixture
 def tanf_s2_exact_dup_file():
     """Fixture for a section 2 file containing an exact duplicate record."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q1",
         section="Closed Case Data",
@@ -803,7 +803,7 @@ def tanf_s2_exact_dup_file():
 @pytest.fixture
 def tanf_s3_exact_dup_file():
     """Fixture for a section 3 file containing an exact duplicate record."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2022,
         quarter="Q1",
         section="Aggregate Data",
@@ -831,7 +831,7 @@ def tanf_s3_exact_dup_file():
 @pytest.fixture
 def tanf_s4_exact_dup_file():
     """Fixture for a section 4 file containing an exact duplicate record."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2022,
         quarter="Q1",
         section="Stratum Data",
@@ -855,7 +855,7 @@ def tanf_s4_exact_dup_file():
 @pytest.fixture
 def ssp_s1_exact_dup_file():
     """Fixture for a section 1 file containing an exact duplicate record."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2019,
         quarter="Q1",
         section="Active Case Data",
@@ -877,7 +877,7 @@ def ssp_s1_exact_dup_file():
 @pytest.fixture
 def ssp_s2_exact_dup_file():
     """Fixture for a section 2 file containing an exact duplicate record."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2019,
         quarter="Q1",
         section="Closed Case Data",
@@ -897,7 +897,7 @@ def ssp_s2_exact_dup_file():
 @pytest.fixture
 def ssp_s3_exact_dup_file():
     """Fixture for a section 3 file containing an exact duplicate record."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2022,
         quarter="Q1",
         section="Aggregate Data",
@@ -921,7 +921,7 @@ def ssp_s3_exact_dup_file():
 @pytest.fixture
 def ssp_s4_exact_dup_file():
     """Fixture for a section 4 file containing an exact duplicate record."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2022,
         quarter="Q1",
         section="Stratum Data",
@@ -945,7 +945,7 @@ def ssp_s4_exact_dup_file():
 @pytest.fixture
 def tanf_s1_partial_dup_file():
     """Fixture for a section 1 file containing an partial duplicate record."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q1",
         file__name="s1_partial_duplicate.txt",
@@ -966,7 +966,7 @@ def tanf_s1_partial_dup_file():
 @pytest.fixture
 def tanf_s2_partial_dup_file():
     """Fixture for a section 2 file containing an partial duplicate record."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q1",
         section="Closed Case Data",
@@ -986,7 +986,7 @@ def tanf_s2_partial_dup_file():
 @pytest.fixture
 def ssp_s1_partial_dup_file():
     """Fixture for a section 1 file containing an exact duplicate record."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2019,
         quarter="Q1",
         section="Active Case Data",
@@ -1008,7 +1008,7 @@ def ssp_s1_partial_dup_file():
 @pytest.fixture
 def ssp_s2_partial_dup_file():
     """Fixture for a section 2 file containing an exact duplicate record."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2019,
         quarter="Q1",
         section="Closed Case Data",
@@ -1202,7 +1202,7 @@ def fra_decoder_unknown(stt_user, stt):
 @pytest.fixture
 def section2_no_records():
     """Fixture for a valid section 2 file with no records."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2025,
         quarter="Q1",
         section="Closed Case Data",
@@ -1217,7 +1217,7 @@ def section2_no_records():
 @pytest.fixture
 def tanf_section1_no_records():
     """Fixture for a valid active TANF file with no records."""
-    return ParsingFileFactory(
+    return DataFileFactory(
         year=2025,
         quarter="Q1",
         section="Active Case Data",
@@ -1231,7 +1231,7 @@ def tanf_section1_no_records():
 @pytest.fixture
 def tanf_section3_no_records():
     """Fixture for a valid aggregate TANF file with no records."""
-    return ParsingFileFactory(
+    return DataFileFactory(
         year=2025,
         quarter="Q1",
         section="Aggregate Data",
@@ -1245,7 +1245,7 @@ def tanf_section3_no_records():
 @pytest.fixture
 def tanf_section4_no_records():
     """Fixture for a valid stratum TANF file with no records."""
-    return ParsingFileFactory(
+    return DataFileFactory(
         year=2025,
         quarter="Q1",
         section="Stratum Data",
@@ -1259,7 +1259,7 @@ def tanf_section4_no_records():
 @pytest.fixture
 def tanf_section1_no_records_bad_trailer_count():
     """Fixture for an active TANF zero-record file with a bad trailer count."""
-    return ParsingFileFactory(
+    return DataFileFactory(
         year=2025,
         quarter="Q1",
         section="Active Case Data",
@@ -1273,7 +1273,7 @@ def tanf_section1_no_records_bad_trailer_count():
 @pytest.fixture
 def tanf_section1_unknown_record_bad_trailer_count():
     """Fixture for an active TANF file with one rejected detail row and bad count."""
-    return ParsingFileFactory(
+    return DataFileFactory(
         year=2025,
         quarter="Q1",
         section="Active Case Data",
@@ -1343,7 +1343,7 @@ def program_audit_zero_fill(stt, stt_user):
 @pytest.fixture
 def tanf_s1_federally_funded_recipients():
     """Fixture for a section 1 file that verifies the generate_funded_ssn_errors function."""
-    parsing_file = ParsingFileFactory(
+    parsing_file = DataFileFactory(
         year=2021,
         quarter="Q1",
         program_type=Program.Code.TANF,

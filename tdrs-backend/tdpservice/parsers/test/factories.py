@@ -20,14 +20,6 @@ class ReparseMetaFactory(factory.django.DjangoModelFactory):
     timeout_at = timezone.now()
 
 
-class ParsingFileFactory(DataFileFactory):
-    """Generate test data for data files."""
-
-    class Meta:
-        """Hardcoded meta data for data files."""
-
-        model = "data_files.DataFile"
-
 class DataFileSummaryFactory(factory.django.DjangoModelFactory):
     """Generate test data for data files."""
 

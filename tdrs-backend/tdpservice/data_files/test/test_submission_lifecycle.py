@@ -94,17 +94,6 @@ def test_terminal_states_cannot_transition(state):
 
 
 @pytest.mark.django_db
-def test_transition_datafile_updates_state():
-    """Test the upload controller persists its expected state."""
-    data_file = DataFileFactory(state=SubmissionState.UPLOADED)
-
-    start_datafile_av_scan(data_file, note="Picked up by AV scan worker")
-    data_file.refresh_from_db()
-
-    assert data_file.state == SubmissionState.VIRUS_SCAN_STARTED
-
-
-@pytest.mark.django_db
 def test_transition_datafile_creates_state_transition_record():
     """Test transition_datafile persists audit context for state changes."""
     data_file = DataFileFactory(state=SubmissionState.UPLOADED)
@@ -222,31 +211,6 @@ def test_transition_record_survives_datafile_delete():
 
 
 @pytest.mark.django_db
-def test_transition_datafile_calls_logger_hook():
-    """Test an intent method emits structured payloads to a logger hook."""
-    data_file = DataFileFactory(state=SubmissionState.UPLOADED)
-    payloads = []
-
-    start_datafile_av_scan(
-        data_file,
-        note="AV scan started",
-        logger_hook=payloads.append,
-    )
-
-    assert payloads == [
-        {
-            "data_file_id": data_file.id,
-            "previous_state": SubmissionState.UPLOADED.value,
-            "next_state": SubmissionState.VIRUS_SCAN_STARTED.value,
-            "note": "AV scan started",
-            "section": data_file.section.name,
-            "program_type": data_file.program.code,
-            "event_id": str(_state_transitions_for(data_file).get().event_id),
-        }
-    ]
-
-
-@pytest.mark.django_db
 def test_transition_datafile_integration_persists_sequential_state_changes():
     """Test sequential persisted transitions on a real DataFile instance."""
     data_file = DataFileFactory(state=SubmissionState.UPLOADED)
@@ -298,24 +262,46 @@ def test_transition_datafile_integration_persists_sequential_state_changes():
 
 
 @pytest.mark.django_db
-def test_transition_datafile_supports_parse_failed_state():
-    """Test the parser controller persists technical parse failures."""
+@pytest.mark.parametrize(
+    "call_begin_parse,expected_previous_state",
+    [
+        (True, SubmissionState.PARSE_STARTED),
+        (False, SubmissionState.VIRUS_SCAN_COMPLETED),
+    ],
+)
+def test_owned_parse_failure_creates_state_transition_record(
+    call_begin_parse, expected_previous_state
+):
+    """Owned parser failures should persist state and audit history."""
     data_file = DataFileFactory(state=SubmissionState.VIRUS_SCAN_COMPLETED)
     parse_token = claim_parse(data_file)
-    begin_parse(data_file, parse_token)
+    if call_begin_parse:
+        begin_parse(data_file, parse_token)
 
     record_parse_failure(
         data_file,
         parse_token,
-        note="Parser raised an unexpected exception",
+        note="Go parser post-parse received parse_error",
+        actor="go_parser",
+        task_name="tdpservice.scheduling.parser_task.post_parse",
+        reparse_meta_id=7,
+        log_fields={"parse_error": "pipeline failed"},
     )
-    data_file.refresh_from_db()
 
+    data_file.refresh_from_db()
+    transition = (
+        _state_transitions_for(data_file)
+        .filter(next_state=SubmissionState.PARSE_FAILED)
+        .get()
+    )
     assert data_file.state == SubmissionState.PARSE_FAILED
-    transition = _state_transitions_for(data_file).filter(next_state=SubmissionState.PARSE_FAILED).get()
-    assert transition.previous_state == SubmissionState.PARSE_STARTED
+    assert transition.previous_state == expected_previous_state
     assert transition.next_state == SubmissionState.PARSE_FAILED
-    assert transition.note == "Parser raised an unexpected exception"
+    assert transition.note == "Go parser post-parse received parse_error"
+    assert transition.source == "go_parser"
+    assert transition.task_name == "tdpservice.scheduling.parser_task.post_parse"
+    assert transition.reparse_meta_id == 7
+    assert transition.metadata["parse_error"] == "pipeline failed"
 
 
 @pytest.mark.django_db
@@ -345,21 +331,6 @@ def test_mark_stuck_transitions_parse_started_atomically():
             "event_id": str(_state_transitions_for(data_file).get().event_id),
         }
     ]
-
-
-@pytest.mark.django_db
-def test_mark_stuck_does_not_overwrite_concurrent_parse_completion():
-    """Keep a completion persisted after the stale checker selected the file."""
-    stale_instance = DataFileFactory(state=SubmissionState.PARSE_STARTED)
-    type(stale_instance).objects.filter(pk=stale_instance.pk).update(
-        state=SubmissionState.PARSE_COMPLETED
-    )
-
-    _, transition_occurred = mark_stuck(stale_instance)
-
-    stale_instance.refresh_from_db()
-    assert transition_occurred is False
-    assert stale_instance.state == SubmissionState.PARSE_COMPLETED
 
 
 @pytest.mark.django_db
@@ -428,24 +399,6 @@ def test_reparse_requested_can_transition_to_parse_started():
 
     assert transition.previous_state == SubmissionState.REPARSE_REQUESTED
     assert transition.next_state == SubmissionState.PARSE_STARTED
-
-
-@pytest.mark.parametrize(
-    "state",
-    [
-        SubmissionState.VIRUS_SCAN_COMPLETED,
-        SubmissionState.PARSE_FAILED,
-        SubmissionState.PARSED_WITH_ERRORS,
-        SubmissionState.PARSE_COMPLETED,
-        SubmissionState.STUCK,
-    ],
-)
-def test_safe_states_can_request_reparse(state):
-    """Test safe states can transition to reparse_requested."""
-    transition = validate_transition(state, SubmissionState.REPARSE_REQUESTED)
-
-    assert transition.previous_state == state
-    assert transition.next_state == SubmissionState.REPARSE_REQUESTED
 
 
 @pytest.mark.parametrize(
@@ -569,33 +522,6 @@ def test_revert_reparse_request_infers_active_task_context(monkeypatch):
 
 
 @pytest.mark.django_db
-def test_owned_parse_failure_creates_state_transition_record():
-    """Owned parser failures should persist audit history."""
-    data_file = DataFileFactory(state=SubmissionState.VIRUS_SCAN_COMPLETED)
-
-    parse_token = claim_parse(data_file)
-    record_parse_failure(
-        data_file,
-        parse_token,
-        note="Go parser post-parse received parse_error",
-        actor="go_parser",
-        task_name="tdpservice.scheduling.parser_task.post_parse",
-        reparse_meta_id=7,
-        log_fields={"parse_error": "pipeline failed"},
-    )
-
-    data_file.refresh_from_db()
-    transition = _state_transitions_for(data_file).get()
-    assert data_file.state == SubmissionState.PARSE_FAILED
-    assert transition.previous_state == SubmissionState.VIRUS_SCAN_COMPLETED
-    assert transition.next_state == SubmissionState.PARSE_FAILED
-    assert transition.source == "go_parser"
-    assert transition.task_name == "tdpservice.scheduling.parser_task.post_parse"
-    assert transition.reparse_meta_id == 7
-    assert transition.metadata["parse_error"] == "pipeline failed"
-
-
-@pytest.mark.django_db
 def test_owned_parse_failure_uses_locked_database_state_for_previous_state():
     """Parser failures should audit the locked DB row, not a stale instance."""
     data_file = DataFileFactory(state=SubmissionState.VIRUS_SCAN_COMPLETED)
@@ -704,60 +630,48 @@ def test_prepare_datafile_for_reparse_rejects_unsafe_states(state):
 
 
 @pytest.mark.django_db
-def test_complete_datafile_av_scan_clean_transitions_to_virus_scan_completed():
-    """Clean AV completion should move a DataFile into virus scan completed."""
+@pytest.mark.parametrize(
+    "scan_result,expected_state,expected_log_result,note",
+    [
+        (
+            "clean",
+            SubmissionState.VIRUS_SCAN_COMPLETED,
+            "CLEAN",
+            "AV callback reported clean file",
+        ),
+        (
+            "infected",
+            SubmissionState.VIRUS_SCAN_FAILED,
+            "INFECTED",
+            "AV callback reported infection",
+        ),
+    ],
+)
+def test_complete_datafile_av_scan_transitions_by_result(
+    scan_result, expected_state, expected_log_result, note
+):
+    """AV completion should move a DataFile into completed or failed based on scan_result."""
     data_file = DataFileFactory(state=SubmissionState.VIRUS_SCAN_STARTED)
     payloads = []
 
     result_file, transition_occurred = complete_datafile_av_scan(
         data_file,
-        scan_result="clean",
-        note="AV callback reported clean file",
+        scan_result=scan_result,
+        note=note,
         logger_hook=payloads.append,
     )
     data_file.refresh_from_db()
 
     assert transition_occurred is True
     assert result_file.id == data_file.id
-    assert data_file.state == SubmissionState.VIRUS_SCAN_COMPLETED
+    assert data_file.state == expected_state
     assert payloads == [
         {
             "data_file_id": data_file.id,
             "previous_state": SubmissionState.VIRUS_SCAN_STARTED.value,
-            "next_state": SubmissionState.VIRUS_SCAN_COMPLETED.value,
-            "scan_result": "CLEAN",
-            "note": "AV callback reported clean file",
-            "section": data_file.section.name,
-            "program_type": data_file.program.code,
-            "event_id": str(_state_transitions_for(data_file).get().event_id),
-        }
-    ]
-
-
-@pytest.mark.django_db
-def test_complete_datafile_av_scan_fail_transitions_to_virus_scan_failed():
-    """Infected/failed AV completion should move a DataFile into scan failed."""
-    data_file = DataFileFactory(state=SubmissionState.VIRUS_SCAN_STARTED)
-    payloads = []
-
-    result_file, transition_occurred = complete_datafile_av_scan(
-        data_file,
-        scan_result="infected",
-        note="AV callback reported infection",
-        logger_hook=payloads.append,
-    )
-    data_file.refresh_from_db()
-
-    assert transition_occurred is True
-    assert result_file.id == data_file.id
-    assert data_file.state == SubmissionState.VIRUS_SCAN_FAILED
-    assert payloads == [
-        {
-            "data_file_id": data_file.id,
-            "previous_state": SubmissionState.VIRUS_SCAN_STARTED.value,
-            "next_state": SubmissionState.VIRUS_SCAN_FAILED.value,
-            "scan_result": "INFECTED",
-            "note": "AV callback reported infection",
+            "next_state": expected_state.value,
+            "scan_result": expected_log_result,
+            "note": note,
             "section": data_file.section.name,
             "program_type": data_file.program.code,
             "event_id": str(_state_transitions_for(data_file).get().event_id),

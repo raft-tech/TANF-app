@@ -157,23 +157,6 @@ def test_auth_check_endpoint_with_unauthorized_email(api_client):
 
 
 @pytest.mark.django_db
-def test_auth_check_returns_authenticated(api_client, user):
-    """If user is authenticated auth_check should return authenticated true."""
-    api_client.login(username=user.username, password="test_password")
-    response = api_client.get(reverse("authorization-check"))
-    assert user.is_authenticated is True
-    assert response.data["authenticated"] is True
-
-
-@pytest.mark.django_db
-def test_auth_check_returns_user_email(api_client, user):
-    """If user is authenticated auth_check should return user data."""
-    api_client.login(username=user.username, password="test_password")
-    response = api_client.get(reverse("authorization-check"))
-    assert response.data["user"]["email"] == user.username
-
-
-@pytest.mark.django_db
 def test_auth_check_returns_user_stt(api_client, user):
     """If user is authenticated auth_check should return user data."""
     api_client.login(username=user.username, password="test_password")

@@ -63,23 +63,6 @@ class UserFactory(BaseUserFactory):
     stt = None
 
 
-class STTUserFactory(BaseUserFactory):
-    """User factory for use in STT tests."""
-
-    # To prevent an error that happens when calling the `populate_stt` command.
-    # The stt factory and the command were competing over the right to set the stt.
-    # Our solution was to not set the STT specifically for the STT tests that
-    # were calling the `populate_stt` command.
-    stt = None
-
-
-class AdminSTTUserFactory(STTUserFactory):
-    """Generate an admin user who has no stt assigned."""
-
-    is_staff = True
-    is_superuser = True
-
-
 class AdminUserFactory(UserFactory):
     """Generate Admin User."""
 

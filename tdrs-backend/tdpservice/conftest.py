@@ -21,12 +21,10 @@ from tdpservice.security.test.factories import OwaspZapScanFactory
 from tdpservice.stts.models import STT, Region
 from tdpservice.users.models import AccountApprovalStatusChoices
 from tdpservice.users.test.factories import (
-    AdminSTTUserFactory,
     AdminUserFactory,
     DeactivatedUserFactory,
     InactiveUserFactory,
     StaffUserFactory,
-    STTUserFactory,
     UserFactory,
 )
 
@@ -67,7 +65,7 @@ def stt_data_analyst_initial():
 @pytest.fixture
 def regional_user(region, stt):
     """Return a regional staff user."""
-    user = STTUserFactory.create(
+    user = UserFactory.create(
         groups=(Group.objects.get(name="OFA Regional Staff"),),
     )
     user.regions.add(region)
@@ -80,7 +78,7 @@ def regional_user(region, stt):
 @pytest.fixture
 def user_in_region(stt, region):
     """Return a user in the same region as a regional staff user."""
-    user = STTUserFactory.create(
+    user = UserFactory.create(
         groups=(Group.objects.get(name="Data Analyst"),),
     )
     user.stt = stt
@@ -92,7 +90,7 @@ def user_in_region(stt, region):
 @pytest.fixture
 def user_in_other_region(other_stt, other_region):
     """Return a user that is not in the same region as the tested regional staff."""
-    user = STTUserFactory.create(
+    user = UserFactory.create(
         groups=(Group.objects.get(name="Data Analyst"),),
     )
     user.stt = other_stt
@@ -104,19 +102,19 @@ def user_in_other_region(other_stt, other_region):
 @pytest.fixture
 def stt_user():
     """Return a user without an STT for STT tests."""
-    return STTUserFactory.create()
+    return UserFactory.create()
 
 
 @pytest.fixture
 def stt_user_with_group():
     """Return a user without an STT but with a group for STT tests."""
-    return STTUserFactory.create(groups=(Group.objects.get(name="Data Analyst"),))
+    return UserFactory.create(groups=(Group.objects.get(name="Data Analyst"),))
 
 
 @pytest.fixture
 def ofa_admin_stt_user():
     """Return an admin user without an STT for Data File tests."""
-    ofa_admin = AdminSTTUserFactory.create(
+    ofa_admin = AdminUserFactory.create(
         groups=(Group.objects.get(name="OFA Admin"),)
     )
     ofa_admin.account_approval_status = AccountApprovalStatusChoices.APPROVED
@@ -203,7 +201,15 @@ def deactivated_user():
 @pytest.fixture
 def stt(region):
     """Return an STT."""
-    stt, _ = STT.objects.get_or_create(name="Wisconsin", region=region, stt_code="55")
+    stt, _ = STT.objects.get_or_create(
+        name="Wisconsin",
+        region=region,
+        stt_code="55",
+        defaults={"type": STT.EntityType.STATE},
+    )
+    if stt.type is None:
+        stt.type = STT.EntityType.STATE
+        stt.save(update_fields=["type"])
     return stt
 
 
