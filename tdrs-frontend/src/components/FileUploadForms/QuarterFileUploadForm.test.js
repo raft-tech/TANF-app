@@ -2,7 +2,7 @@ import { fireEvent, waitFor, render } from '@testing-library/react'
 import { Provider } from 'react-redux'
 import configureStore from '../../configureStore'
 import QuarterFileUploadForm from './QuarterFileUploadForm'
-import { ReportsProvider } from '../Reports/ReportsContext'
+import { ReportsProvider, useReportsContext } from '../Reports/ReportsContext'
 import { useFormSubmission } from '../../hooks/useFormSubmission'
 import { useEventLogger } from '../../utils/eventLogger'
 import { MemoryRouter } from 'react-router-dom'
@@ -81,6 +81,13 @@ const initialState = {
 
 const mockStore = (initial = initialState) => configureStore(initial)
 
+const ErrorModalState = () => {
+  const { errorModalVisible } = useReportsContext()
+  return (
+    <div data-testid="error-modal-visible">{String(errorModalVisible)}</div>
+  )
+}
+
 describe('QuarterFileUploadForm', () => {
   let mockExecuteSubmission
   let mockLogger
@@ -149,6 +156,7 @@ describe('QuarterFileUploadForm', () => {
         <MemoryRouter initialEntries={[initialEntry]}>
           <ReportsProvider>
             <QuarterFileUploadForm stt={stt} />
+            <ErrorModalState />
           </ReportsProvider>
         </MemoryRouter>
       </Provider>
@@ -269,7 +277,7 @@ describe('QuarterFileUploadForm', () => {
       })
     })
 
-    it('formats quarters correctly for multiple files with "and"', () => {
+    it('formats quarters correctly for multiple files with "and"', async () => {
       const uploadedFiles = [
         {
           fileName: 'test1.txt',
@@ -292,40 +300,23 @@ describe('QuarterFileUploadForm', () => {
         },
       }
 
-      renderComponent(storeState)
-      // Component renders without errors with multiple files
+      mockExecuteSubmission.mockImplementation(async (fn) => {
+        await fn()
+      })
+
+      const { getByText } = renderComponent(storeState)
+
+      fireEvent.click(getByText('Submit Data Files'))
+
+      await waitFor(() => {
+        expect(reportsActions.submit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            formattedSections: 'Q1, and Q2',
+          }),
+          expect.any(Function)
+        )
+      })
     })
-
-    // it('handles submission errors gracefully', async () => {
-    //   const uploadedFile = {
-    //     fileName: 'test.txt',
-    //     section: 'Quarter 1 (October - December)',
-    //     fileType: 'pia',
-    //     year: '2024',
-    //   }
-
-    //   const storeState = {
-    //     ...initialState,
-    //     reports: {
-    //       submittedFiles: [uploadedFile],
-    //     },
-    //   }
-
-    //   const error = new Error('Submission failed')
-    //   mockExecuteSubmission.mockRejectedValue(error)
-
-    //   const { getByText, getAllByText } = renderComponent(storeState)
-
-    //   const submitButton = getByText('Submit Data Files')
-    //   fireEvent.click(submitButton)
-
-    //   await waitFor(() => {
-    //     expect(
-    //       getAllByText('An error occurred during submission. Please try again.')
-    //         .length
-    //     ).toBeGreaterThan(0)
-    //   })
-    // })
 
     it('disables submit button when isSubmitting is true', () => {
       useFormSubmission.mockReturnValue({
@@ -402,15 +393,15 @@ describe('QuarterFileUploadForm', () => {
         },
       }
 
-      const { getByText } = renderComponent(storeState)
+      const { getByText, getByTestId } = renderComponent(storeState)
+
+      expect(getByTestId('error-modal-visible')).toHaveTextContent('false')
 
       const cancelButton = getByText('Cancel')
       fireEvent.click(cancelButton)
 
-      // The error modal visibility is controlled by ReportsContext
-      // We can verify the state change through the context
       await waitFor(() => {
-        expect(cancelButton).toBeInTheDocument()
+        expect(getByTestId('error-modal-visible')).toHaveTextContent('true')
       })
     })
 

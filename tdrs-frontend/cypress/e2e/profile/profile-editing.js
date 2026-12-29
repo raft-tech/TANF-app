@@ -41,14 +41,14 @@ const submitForm = () => {
     cy.get('body').then(($body) => {
       if (
         $body.find('input[type="radio"][id="regional"]').length > 0 &&
-        $body.find('input[type="radio"][name="is_regional"]:checked').length ===
+        $body.find('input[type="radio"][name="regionalType"]:checked').length ===
           0
       ) {
         cy.get('#regional').click({ force: true })
       }
 
       if (
-        $body.find('input[type="radio"][name="is_regional"]:checked').length >
+        $body.find('input[type="radio"][name="regionalType"]:checked').length >
           0 &&
         $body.find('input[type="checkbox"]').length > 0 &&
         $body.find('input[type="checkbox"]:checked').length === 0

@@ -159,27 +159,14 @@ export const verifyNoFRAAccessBadge = () => {
 }
 
 export const verifyPendingChangeRequestBanner = () => {
-  cy.get('body').then(($body) => {
-    const bodyText = $body.text()
-
-    // Some regional approved flows remain on edit with region validation.
-    if (
-      bodyText.includes('At least one Region is required') ||
-      bodyText.includes('errors in this form')
-    ) {
-      cy.get('.usa-error-message').should('exist')
-      return
-    }
-
-    cy.get('#page-alert', { timeout: 10000 })
-      .should('be.visible')
-      .invoke('text')
-      .then((text) => {
-        expect(text).to.match(
-          /(requested change(s)?|request for access).*\s+currently\s+being\s+reviewed\s+by\s+an\s+OFA\s+Admin/i
-        )
-      })
-  })
+  cy.get('#page-alert', { timeout: 10000 })
+    .should('be.visible')
+    .invoke('text')
+    .then((text) => {
+      expect(text).to.match(
+        /(requested change(s)?|request for access).*\s+currently\s+being\s+reviewed\s+by\s+an\s+OFA\s+Admin/i
+      )
+    })
 }
 
 export const verifyErrorMessage = (message) => {

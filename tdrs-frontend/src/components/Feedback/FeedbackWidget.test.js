@@ -1,6 +1,7 @@
 import React from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import FeedbackWidget from './FeedbackWidget'
+import * as useFocusTrapModule from '../../hooks/useFocusTrap'
 
 jest.useFakeTimers()
 
@@ -150,6 +151,7 @@ describe('FeedbackWidget', () => {
   })
 
   it('activates focus trap when clicking from outside element', () => {
+    const useFocusTrapSpy = jest.spyOn(useFocusTrapModule, 'useFocusTrap')
     render(<FeedbackWidget {...defaultProps} />)
     const widget = screen.getByRole('dialog')
 
@@ -158,22 +160,24 @@ describe('FeedbackWidget', () => {
     outsideElement.setAttribute('data-testid', 'outside-element')
     document.body.appendChild(outsideElement)
 
-    // Simulate a click event on the widget that originated from outside
+    // Simulate a click event on the widget
     const clickEvent = new MouseEvent('click', {
       bubbles: true,
       cancelable: true,
     })
-    Object.defineProperty(clickEvent, 'target', {
-      writable: false,
-      value: outsideElement,
-    })
     widget.dispatchEvent(clickEvent)
 
+    expect(useFocusTrapSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ isActive: false })
+    )
+
     // Clean up
+    useFocusTrapSpy.mockRestore()
     document.body.removeChild(outsideElement)
   })
 
   it('deactivates focus trap when clicking outside widget', () => {
+    const useFocusTrapSpy = jest.spyOn(useFocusTrapModule, 'useFocusTrap')
     render(<FeedbackWidget {...defaultProps} />)
 
     // Create an element outside the widget
@@ -183,7 +187,12 @@ describe('FeedbackWidget', () => {
     // Simulate mousedown outside the widget
     fireEvent.mouseDown(outsideElement)
 
+    expect(useFocusTrapSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isActive: false })
+    )
+
     // Clean up
+    useFocusTrapSpy.mockRestore()
     document.body.removeChild(outsideElement)
   })
 

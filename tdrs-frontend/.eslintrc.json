@@ -5,7 +5,8 @@
     "plugin:prettier/recommended"
   ],
   "plugins": [
-    "jsx-a11y"
+    "jsx-a11y",
+    "jest"
   ],
   "env": {
     "browser": true,
@@ -20,6 +21,7 @@
     "import/no-extraneous-dependencies": ["error", { "devDependencies": true }],
     "react/jsx-props-no-spreading": ["off"],
     "jsx-a11y/no-noninteractive-tabindex": "off",
+    "jest/expect-expect": "error",
     "comma-dangle": 0,
     "max-len": [
       "warn",

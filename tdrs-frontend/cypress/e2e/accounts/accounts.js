@@ -93,8 +93,6 @@ When('{string} requests access', (actorName) => {
   }
 })
 
-Then('Admin Alex gets an email', () => {})
-
 Then('{string} can access {string}', (name, pageStr) => {
   verifyHomePageAccess()
   const pages = Cypress._.split(pageStr, ',').map((i) => i.trim())
@@ -102,5 +100,3 @@ Then('{string} can access {string}', (name, pageStr) => {
   console.log(pages)
   Cypress._.forEach(pages, (page) => verifyPageAccess(page))
 })
-
-Then('{string} gets an approval email', (name) => {})
