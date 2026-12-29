@@ -73,7 +73,12 @@
               nvm use v22.13.0
             fi
             if command -v corepack >/dev/null 2>&1; then
-              corepack enable
+              mkdir -p "$HOME/.local/bin"
+              corepack enable --install-directory="$HOME/.local/bin"
+              export PATH="$HOME/.local/bin:$PATH"
+              if [ -n "${BASH_ENV:-}" ]; then
+                echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
+              fi
               corepack prepare yarn@4.6.0 --activate
             elif ! command -v yarn >/dev/null 2>&1; then
               npm install -g yarn@4.6.0

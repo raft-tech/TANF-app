@@ -45,7 +45,7 @@
             python3 -m unittest discover -s scripts/tests -p 'test_admin_*.py'
 
   test-backend:
-    executor: machine-executor
+    executor: large-machine-executor
     steps:
       - checkout
       - docker-set-registry-owner
@@ -66,8 +66,9 @@
             docker-compose run --rm web bash -ec '
               apt-get update -qq
               apt-get install -y --no-install-recommends redis-server openssl procps
+              pip install --no-cache-dir pytest-xdist==3.9.0
               ./wait_for_services.sh
-              python -m pytest --cov-report=xml
+              python -m pytest -n auto --dist=load --cov-report=xml
             '
       - run:
           name: Run ETL integration tests
@@ -83,11 +84,10 @@
           coverage-report: ./tdrs-backend/coverage.xml
 
   test-frontend:
-    executor: machine-executor
+    executor: node-browsers-executor
     working_directory: ~/tdp-apps
     steps:
       - checkout
-      - install-nodejs-machine
       - install-yarn-packages:
           app-dir: tdrs-frontend
       - run:
@@ -107,6 +107,7 @@
 
   test-e2e:
     executor: large-machine-executor
+    parallelism: 2
     working_directory: ~/tdp-apps
     steps:
       - checkout
@@ -116,6 +117,10 @@
       - run:
           name: Configure accelerated stale-submission E2E timeout
           command: |
+            if [ "${CIRCLE_NODE_INDEX:-0}" != "0" ]; then
+              echo "Skipping stale-submission timeout config on shard ${CIRCLE_NODE_INDEX}."
+              exit 0
+            fi
             cd tdrs-backend
             STALE_PARSE_TIMEOUT_SECONDS=60 \
               STALE_PARSE_CHECK_INTERVAL_SECONDS=5 \
@@ -156,6 +161,10 @@
       - run:
           name: Verify stale-submission lifecycle processing
           command: |
+            if [ "${CIRCLE_NODE_INDEX:-0}" != "0" ]; then
+              echo "Skipping stale-submission lifecycle probe on shard ${CIRCLE_NODE_INDEX}."
+              exit 0
+            fi
             cd tdrs-backend
             # Celery can initially start before a fresh database has the
             # django-celery-beat tables. Remove the schedule created by that
@@ -213,19 +222,22 @@
             export CYPRESS_ADMIN_URL=http://localhost:3000/admin
             export CYPRESS_STUCK_TIMEOUT_TEST=true
 
-            # Exercise lifecycle timeouts and reparsing before the upload-heavy
-            # suite puts sustained load on the single parser and LocalStack.
-            yarn test:e2e-ci --spec cypress/e2e/data-files/submission_lifecycle.feature
+            if [ "${CIRCLE_NODE_INDEX:-0}" = "0" ]; then
+              # Exercise lifecycle timeouts and reparsing before the upload-heavy
+              # specs put sustained load on the single parser and LocalStack.
+              yarn test:e2e-ci --spec cypress/e2e/data-files/submission_lifecycle.feature
 
-            # The timeout scenario revokes a deliberately long parser task.
-            # Reset the disposable worker so that task cannot delay later specs.
-            cd ../tdrs-backend
-            docker-compose restart celery
-            cd ../tdrs-frontend
+              # The timeout scenario revokes a deliberately long parser task.
+              # Reset the disposable worker so that task cannot delay later specs.
+              cd ../tdrs-backend
+              docker-compose restart celery
+              cd ../tdrs-frontend
 
-            remaining_specs="$(find cypress/e2e -type f -name '*.feature' ! -path '*/submission_lifecycle.feature' | sort | paste -sd, -)"
-            test -n "$remaining_specs"
-            yarn test:e2e-ci --spec "$remaining_specs"
+              yarn test:e2e-ci --spec "cypress/e2e/data-files/file_upload.feature,cypress/e2e/data-files/submission_history.feature"
+            else
+              shard1_specs="cypress/e2e/accounts/accounts.feature,cypress/e2e/profile/profile-editing.feature,cypress/e2e/feedback-reports/admin-feedback-reports.feature,cypress/e2e/feedback/user-feedback.feature"
+              yarn test:e2e-ci --spec "$shard1_specs"
+            fi
       - run:
           name: Show backend logs after an E2E failure
           when: on_fail

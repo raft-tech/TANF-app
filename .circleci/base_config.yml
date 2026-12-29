@@ -10,13 +10,17 @@ executors:
     docker:
       - image: cimg/python:3.14.10
         user: root
+  node-browsers-executor:
+    docker:
+      - image: cimg/node:22.13.0-browsers
+    resource_class: large
   machine-executor:
     machine:
-      docker_layer_caching: false
+      docker_layer_caching: true
       image: ubuntu-2204:2024.05.1
   large-machine-executor:
     machine:
-      docker_layer_caching: false
+      docker_layer_caching: true
       image: ubuntu-2204:2024.05.1
     resource_class: large
 
