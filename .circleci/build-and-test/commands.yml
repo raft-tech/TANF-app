@@ -33,13 +33,20 @@
       Installs our target version of Node.JS using NVM (Node Version Manager)
       from the install location provided by machine executor images.
     steps:
+      - restore_cache:
+          keys:
+            - node-v22.13.0-{{ arch }}-v1
       - run:
           name: Install Node.JS
           command: |
-            sudo apt-get update
-            sudo apt-get install -y libgbm-dev
+            if ! dpkg -s libgbm-dev >/dev/null 2>&1; then
+              sudo apt-get update
+              sudo apt-get install -y libgbm-dev
+            fi
             source /opt/circleci/.nvm/nvm.sh
-            nvm install v22.13.0
+            if [ ! -d "/opt/circleci/.nvm/versions/node/v22.13.0" ]; then
+              nvm install v22.13.0
+            fi
             nvm alias default v22.13.0
             echo 'export NVM_DIR="/opt/circleci/.nvm"' >> $BASH_ENV
             echo "[ -s \"$NVM_DIR/nvm.sh\" ] && . \"$NVM_DIR/nvm.sh\"" >> $BASH_ENV
@@ -53,6 +60,10 @@
             fi
             node -v
             yarn -v
+      - save_cache:
+          key: node-v22.13.0-{{ arch }}-v1
+          paths:
+            - /opt/circleci/.nvm/versions/node/v22.13.0
 
   install-yarn-packages:
     description: Install frontend dependencies using Yarn.
@@ -61,6 +72,10 @@
         type: string
         default: tdrs-frontend
     steps:
+      - restore_cache:
+          keys:
+            - yarn-<<parameters.app-dir>>-v1-{{ checksum "<<parameters.app-dir>>/yarn.lock" }}
+            - yarn-<<parameters.app-dir>>-v1-
       - run:
           name: Install Yarn packages
           command: |
@@ -81,3 +96,9 @@
             node -v
             yarn -v
             yarn install --immutable
+      - save_cache:
+          key: yarn-<<parameters.app-dir>>-v1-{{ checksum "<<parameters.app-dir>>/yarn.lock" }}
+          paths:
+            - <<parameters.app-dir>>/node_modules
+            - ~/.yarn/berry/cache
+            - ~/.cache/Cypress
