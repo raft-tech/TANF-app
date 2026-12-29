@@ -1257,12 +1257,14 @@ class TestGoParse:
         error = parser_errors.first()
         # This check is now evaluated against every record that can be made against each schema segment. Thats why we
         # have 18 of them
-        error.error_message == "Value length 151 does not match 247."
-        error.error_type == ParserErrorCategoryChoices.PRE_CHECK
+        assert (
+            error.error_message == "T7: record must be at least 247 characters, got 151"
+        )
+        assert error.error_type == ParserErrorCategoryChoices.RECORD_PRE_CHECK
 
         error = parser_errors.last()
-        error.error_message == "No records created."
-        error.error_type == ParserErrorCategoryChoices.PRE_CHECK
+        assert error.error_message == "No records created."
+        assert error.error_type == ParserErrorCategoryChoices.PRE_CHECK
 
     @pytest.mark.django_db(transaction=True)()
     def test_go_parse_ssp_section4_file(self, ssp_section4_file, dfs):
@@ -1931,9 +1933,9 @@ class TestGoParse:
         # we want/need.
         assert parser_errors.count() == 37
 
-        parser_errors.first().error_message == (
-            "T7: 2020  is invalid. Calendar Quarter must be a numeric "
-            "representing the Calendar Year and Quarter formatted as YYYYQ"
+        assert parser_errors.first().error_message == (
+            "T7: Reporting month year <no value> does not match "
+            "file reporting year:2021, quarter:Q1."
         )
 
         assert (
